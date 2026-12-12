@@ -284,7 +284,7 @@ missing, the workspace script `add-ed-accounts.py --apply` makes or repairs it.
 | `passwords/vault.js` | The encryption. |
 | `passwords/store.js` | Reads the vault once, writes it in a way that notices another device's change. Also names the Firebase version the page loads (`SDK_BASE`, 12.19.0); the content policy in `passwords.html` names the same one. |
 | `passwords/util.js`, `passwords/styles.css` | Helpers and layout (only the shared `--ed-*` look). |
-| `passwords/config.js` | Public web configs and the six accounts (emails and uids). No password. |
+| `passwords/config.js` | Public web configs and the twenty-five accounts (emails and uids). No password. |
 | `passwords/vault-cli.mjs` | For the maintainer's `set-passwords.py`: seals and checks the vault from a terminal. |
 | `passwords/firestore.rules`, `firebase.json`, `.firebaserc` | The vault rules and the emulator settings. |
 | `passwords/tests/` | Tests only (dev-only tools). GitHub Pages publishes this folder too, as it publishes every file in this public repo; nothing in it is secret. |

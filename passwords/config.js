@@ -47,7 +47,8 @@ export const VOTING_FIREBASE = {
 
 export const CONFIGS = { admin: ADMIN_FIREBASE, hiring: HIRING_FIREBASE, voting: VOTING_FIREBASE };
 
-// The six accounts, in the order a change goes through them (design B.5.1).
+// The twenty-five accounts (Motion Voting has twenty ED accounts since
+// voting-17), in the order a change goes through them (design B.5.1).
 // The page's own account (admin:leadership) is FIRST; Patient Hub statistics
 // check the Admin password against it (since 2026-10-18). Never delete it.
 export const ACCOUNTS = [

@@ -1,0 +1,116 @@
+// Review 2026-12-12 (twenty Motion Voting ED accounts): a typo on the first-use
+// form, and one account paused by Firebase. Every value is invented.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { firstUse, quietCheck, checkFirst, makeGuard, accountsFor, checkFailText, failureText, pausedText,
+  staleText, differText, formWrongText, TEXT } from "../../core.js";
+import { makeStore } from "../../store.js";
+import { CUR, all, fakeAuth, memFirestore } from "./fakes.mjs";
+
+const TYPO = "invented-typo-ed-9";
+// counts the wrong sign-ins each account got
+function counting(passwords) {
+  const auth = fakeAuth({ passwords }), wrong = {}, inner = auth.open;
+  auth.open = async (a, pw) => { try { return await inner(a, pw); } catch (e) { wrong[a.key] = (wrong[a.key] || 0) + 1; throw e; } };
+  return { auth, wrong, total: () => Object.values(wrong).reduce((x, y) => x + y, 0) };
+}
+const fresh = () => { const mem = memFirestore(); return makeStore(mem.fs, mem.db); };
+
+test("first use, a typo in the ED field: said on the form, two wrong sign-ins, no dialog per account", async () => {
+  const c = counting(all());
+  const ctx = { auth: c.auth, store: fresh(), guard: makeGuard(), mainValue: CUR.leadership };
+  const r = await firstUse(ctx, { ed: TYPO, guest: CUR.guest });
+  assert.equal(r.outcome, "form-wrong");
+  assert.equal(r.role, "ed");
+  // two of Motion Voting's, one of Physician Hiring's: no account gets more than one
+  assert.equal(c.total(), 3, JSON.stringify(c.wrong));
+  assert.ok(Object.values(c.wrong).every((n) => n === 1));
+  assert.equal(formWrongText("ed"), "No tool accepts that ED password. Check it was typed right.");
+  // typed right on the form: saved, with no more wrong sign-ins
+  const r2 = await firstUse(ctx, { ed: CUR.ed, guest: CUR.guest }, { proven: r.proven });
+  assert.equal(r2.outcome, "saved");
+  assert.equal(c.total(), 3);
+});
+
+test("first use: the tools really differ and the form has Physician Hiring's value; one dialog answer covers all twenty", async () => {
+  const HX = "invented-hiring-ed-x7";
+  const passwords = all(); passwords["hiring:committee"] = HX;
+  const c = counting(passwords);
+  const ctx = { auth: c.auth, store: fresh(), guard: makeGuard(), mainValue: CUR.leadership };
+  const r = await firstUse(ctx, { ed: HX, guest: CUR.guest });
+  assert.equal(r.outcome, "refused");
+  assert.equal(r.keys.length, 20, "Motion Voting's twenty are not known yet");
+  assert.ok(r.proven["hiring:committee"] === HX, "Physician Hiring was still tried with the form's value");
+  assert.ok(c.total() <= 2, JSON.stringify(c.wrong));
+  // the dialog asks for the first one; its answer is tried on the other nineteen
+  const r2 = await firstUse(ctx, { ed: HX, guest: CUR.guest }, { overrides: { [r.keys[0]]: CUR.ed }, proven: r.proven });
+  assert.equal(r2.outcome, "saved");
+  assert.equal(Object.keys(r2.differ.ed).length, 20);
+  assert.ok(c.total() <= 2, "a refused value was sent again");
+});
+
+test("first use: one of the twenty differs; the dialog is about that one only", async () => {
+  const passwords = all(); passwords["voting:ed-5"] = "invented-console-ed-5";
+  const c = counting(passwords);
+  const ctx = { auth: c.auth, store: fresh(), guard: makeGuard(), mainValue: CUR.leadership };
+  const r = await firstUse(ctx, { ed: CUR.ed, guest: CUR.guest });
+  assert.equal(r.outcome, "refused");
+  assert.deepEqual(r.keys, ["voting:ed-5"]);
+  assert.equal(c.total(), 1);
+});
+
+async function seeded(passwords = all()) {
+  const auth = fakeAuth({ passwords }), store = fresh(), guard = makeGuard();
+  const r = await firstUse({ auth, store, guard, mainValue: CUR.leadership }, { ed: CUR.ed, guest: CUR.guest });
+  assert.equal(r.outcome, "saved");
+  return { auth, guard, session: r.session, passwords };
+}
+
+test("one paused account: named, skipped for 5 minutes, the rest checked; two in a row stop the checks", async () => {
+  const s = await seeded();
+  let t = 1000;
+  const guard = makeGuard({ now: () => t });
+  s.auth.throttleOn = "voting:ed-7";
+  const q = await quietCheck({ auth: s.auth, session: s.session, guard });
+  assert.equal(q.stopped, null);
+  assert.deepEqual(q.paused, ["voting:ed-7"]);
+  assert.equal(q.results.filter((x) => x.ok).length, 24);
+  assert.equal(pausedText(q.paused), "Motion Voting's ED account 7 is paused by Firebase after too many wrong passwords. This lifts by itself within about 5 minutes. Wait, then try again.");
+  // not asked again while paused, by the quiet check or by Check
+  s.auth.log.length = 0;
+  await quietCheck({ auth: s.auth, session: s.session, guard });
+  const pre = await checkFirst({ auth: s.auth, session: s.session, guard }, "ed");
+  assert.ok(!s.auth.log.some((l) => l.includes("voting:ed-7")), s.auth.log.join(" | "));
+  assert.equal(pre.ok, false);
+  const bad = pre.results.find((x) => !x.ok);
+  assert.equal(bad.key, "voting:ed-7");
+  assert.equal(checkFailText(bad.why, bad.key), `Nothing was changed. ${pausedText(["voting:ed-7"])}`);
+  // after 5 minutes it is asked again
+  t += 5 * 60000 + 1;
+  s.auth.throttleOn = null;
+  const q2 = await quietCheck({ auth: s.auth, session: s.session, guard });
+  assert.deepEqual(q2.paused, []);
+  assert.ok(q2.results.every((x) => x.ok));
+  // two paused in a row: probably this device or network; every check stops
+  const g2 = makeGuard({ now: () => t });
+  const inner = s.auth.open;
+  s.auth.open = async (a, pw) => { if (a.key === "voting:ed-1" || a.key === "voting:ed-2") throw Object.assign(new Error("t"), { code: "auth/too-many-requests" }); return inner(a, pw); };
+  const q3 = await quietCheck({ auth: s.auth, session: s.session, guard: g2 });
+  assert.equal(q3.stopped, "throttled");
+  assert.ok(g2.throttled);
+  assert.equal(checkFailText("throttled", "admin:leadership"), TEXT.throttled);
+  t += 15 * 60000 + 1;
+  assert.equal(g2.throttled, false, "the stop lifts after 15 minutes");
+});
+
+test("wording: the console names the email when a tool has several accounts of a role; stale counts the others", () => {
+  assert.match(failureText({ code: "auth/user-disabled" }, "voting:ed"), /Users, ed@mgh-ed-voting\.invalid\)/);
+  assert.match(failureText({ code: "auth/user-disabled" }, "voting:ed-3"), /Users, ed-3@mgh-ed-voting\.invalid\)/);
+  assert.match(failureText({ code: "auth/user-disabled" }, "hiring:committee"), /Authentication, Users\), then/);
+  assert.equal(staleText("voting:ed", 16), "Motion Voting's ED account doesn't accept the saved ED password. Neither do 16 other accounts. Someone may have changed it another way.");
+  assert.equal(staleText("voting:ed", 1), "Motion Voting's ED account doesn't accept the saved ED password. Neither does 1 other account. Someone may have changed it another way.");
+  const ed = accountsFor(["ed"]).map((a) => a.key);
+  assert.equal(differText("ed", { "hiring:committee": "x" }), "Motion Voting and Physician Hiring have different ED passwords. Set one new ED password for both now.");
+  assert.equal(differText("ed", Object.fromEntries(ed.filter((k) => k.startsWith("voting")).map((k) => [k, "x"]))),
+    "Motion Voting and Physician Hiring have different ED passwords. Set one new ED password for both now.");
+});

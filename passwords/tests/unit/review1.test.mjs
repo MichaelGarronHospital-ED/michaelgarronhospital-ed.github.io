@@ -152,7 +152,9 @@ test("m15/m16: plain words; no script name or 'maintainer' in anything the page 
   const shown = [...Object.values(TEXT), ...ACCOUNTS.flatMap((a) => ["refused", "not-first-value", "mismatch", "auth/user-disabled", "auth/weak-password", "auth/too-many-requests", "x"]
     .map((code) => failureText({ code }, a.key))), signInError({ code: "auth/too-many-requests" })];
   for (const t of shown) assert.ok(!/set-passwords|maintainer|\.py\b/.test(t), t);
-  assert.equal(failureText({ code: "auth/too-many-requests" }, "voting:ed"), TEXT.throttled);
+  // one account paused is named (Firebase pauses per account); the page's own account keeps the one wording
+  assert.equal(failureText({ code: "auth/too-many-requests" }, "voting:ed"), "Motion Voting's ED account is paused by Firebase after too many wrong passwords. This lifts by itself within about 5 minutes. Wait, then press Finish.");
+  assert.equal(failureText({ code: "auth/too-many-requests" }, "admin:leadership"), TEXT.throttled);
   assert.equal(signInError({ code: "auth/too-many-requests" }), TEXT.throttled);
   assert.equal(MAIN_KEY, "admin:leadership");
 });
