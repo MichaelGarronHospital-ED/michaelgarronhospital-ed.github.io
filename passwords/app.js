@@ -9,10 +9,10 @@
 //  minutes without use (no change running) or 5 minutes in the background
 //  drops it all and shows the gate again.
 // ============================================================================
-import { CONFIGS, ADMIN_FIREBASE } from "./config.js?v=7";
-import * as C from "./core.js?v=7";
-import { makeStore, firestoreLite, SDK_BASE } from "./store.js?v=7";
-import { escapeHtml as h, ss, ls, flowDialog, isTouch, announce, enterMovesOn } from "./util.js?v=7";
+import { CONFIGS, ADMIN_FIREBASE } from "./config.js?v=8";
+import * as C from "./core.js?v=8";
+import { makeStore, firestoreLite, SDK_BASE } from "./store.js?v=8";
+import { escapeHtml as h, ss, ls, flowDialog, isTouch, announce, enterMovesOn } from "./util.js?v=8";
 
 // The test build points every app at the local emulators by replacing the
 // next line (passwords/tests/make-site.mjs). Live it is always null.
@@ -42,6 +42,8 @@ const OUT_KEY = "ed_pw_out";
 const OUT_TEXT = { idle: C.TEXT.idleOut, hidden: C.TEXT.hiddenOut, "signed-out": C.TEXT.signedOut, logout: C.TEXT.loggedOut };
 const iso = () => new Date().toISOString();
 const toolOf = (key) => C.TOOL_OF[C.ACCOUNTS.find((a) => a.key === key).project];
+// "Motion Voting", or "Motion Voting (ED account 3)" for one of the ten voting ED accounts
+const usedBy = (key) => { const a = C.ACCOUNTS.find((x) => x.key === key); return `${capital(toolOf(key))}${a.n ? ` (${C.ROLE_WORD[a.role]} account ${a.n})` : ""}`; };
 const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 let FB = null;            // { app, auth, au, sdk, db, fs }
@@ -528,7 +530,7 @@ function stepFix(ctl, r, key) {
   const w = C.ROLE_WORD[r];
   ctl.step({ title: "Not finished", html: `${msgLine}
       <p>${h(C.failureText({ code: "refused" }, key))}</p>
-      ${field("pwFix", `${w} password used by ${capital(toolOf(key))}`)}`,
+      ${field("pwFix", `${w} password used by ${usedBy(key)}`)}`,
     wire: wireShow,
     buttons: [{ label: "Close", kind: "tinted", run: (c) => c.close(null) },
       { label: "Check", kind: "filled", run: async (c, btn) => {
@@ -616,7 +618,7 @@ function stepStale(ctl, r, key, known, fromChange) {
   const w = C.ROLE_WORD[r];
   ctl.step({ title: `The ${w} password in use`, html: `${msgLine}
       <p>${h(C.staleText(key))}</p>
-      ${field("pwTyped", `${w} password used by ${capital(toolOf(key))}`)}`,
+      ${field("pwTyped", `${w} password used by ${usedBy(key)}`)}`,
     wire: wireShow,
     buttons: [{ label: "Cancel", kind: "tinted", run: (c) => c.close(null) },
       { label: "Check", kind: "filled", run: async (c, btn) => {
@@ -716,9 +718,9 @@ async function firstUseDone(res) {
 function askFirstUse(firstKey) {
   let after = null;
   const paint = (c, key) => {
-    const a = C.ACCOUNTS.find((x) => x.key === key), w = C.ROLE_WORD[a.role], tool = capital(toolOf(key));
+    const a = C.ACCOUNTS.find((x) => x.key === key), w = C.ROLE_WORD[a.role], tool = usedBy(key);
     c.step({ title: `The ${w} password in use`, html: `${msgLine}
-        <p>${h(`${tool}'s ${w} account doesn't accept that ${w} password. Type the one it uses.`)}</p>
+        <p>${h(`${C.accountName(key)} doesn't accept that ${w} password. Type the one it uses.`)}</p>
         ${field("pwTyped", `${w} password used by ${tool}`)}`,
       wire: wireShow,
       buttons: [{ label: "Cancel", kind: "tinted", run: (x) => x.close(null) },

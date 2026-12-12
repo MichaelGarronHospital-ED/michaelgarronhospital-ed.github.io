@@ -206,6 +206,11 @@ only for the new password twice: the page signs in to each account with the save
 value seconds before changing it, in a fixed order, so Physician Hiring, Motion Voting and
 the Patient Hub statistics page always end up with the same three passwords.
 
+The ED password opens ten Motion Voting accounts (`ed@` and `ed-1@` to `ed-9@`, since
+voting-17, so one phone's wrong passwords pause only one of them). The page sets and checks
+all ten; a message about one of them names it ("Motion Voting's ED account 3"). If one is
+missing, the workspace script `add-ed-accounts.py --apply` makes or repairs it.
+
 - **Keep the page open until it says Done.** A computer warns before closing the page
   while a change runs; iPhone Safari does not show that warning.
 - **If a change stops part way** (a closed tab, a lost connection): open the page on any

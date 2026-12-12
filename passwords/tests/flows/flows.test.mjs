@@ -295,9 +295,10 @@ for (const kind of H.browsersToRun()) {
       await finish(p);
     });
 
-    it("8b stale: both ED accounts changed to the same value: one write, Show shows it", T, async () => {
+    it("8b stale: all eleven ED accounts changed to the same value: one write, Show shows it", T, async () => {
       await H.reset(); await H.seedVault(CUR);
-      await H.setPassword("voting:ed", V.same); await H.setPassword("hiring:committee", V.same);
+      // as the break-glass script does: Motion Voting's ten ED accounts and Physician Hiring's
+      for (const k of H.keysOf("ed")) await H.setPassword(k, V.same);
       const p = await signedIn();
       const gen = (await H.rawVault()).gen;
       await H.rowButton(p, "ed", "stale").click();
