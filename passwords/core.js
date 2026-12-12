@@ -142,6 +142,8 @@ export const isPasswordRule = (e) => !!e && /weak-password|password-does-not-mee
 export const isNetwork = (e) => !!e && /network|unavailable|deadline-exceeded/i.test(codeOf(e));
 export const whyOf = (e) => (isThrottle(e) ? "throttled" : isRefusal(e) ? "refused" : isDisabled(e) ? "disabled" : isPasswordRule(e) ? "rules" : "error");
 const refusal = (extra = {}) => fail("auth/invalid-credential", "refused", extra);
+// the guard's stop: this device or network looks paused (TEXT.throttled, 15 minutes)
+const devicePaused = () => fail("device-paused", "paused");
 
 // What Check proves before a change: every account of the role, then the
 // Physician Hiring account of each other role, so "all different" rests on
@@ -197,10 +199,12 @@ export async function converge(auth, a, oldValue, newValue, state = "todo") {
 // accounts (the check after a change didn't confirm them) are tried with the
 // new value first, like the one in progress. record(p) saves progress before
 // and after each account. -> { changed: [keys], failedAt: key|null, error }
-export async function applyChange(auth, roles, current, next, { overrides = {}, progress = {}, record = async () => {} } = {}) {
+export async function applyChange(auth, roles, current, next, { overrides = {}, progress = {}, record = async () => {}, guard = null } = {}) {
   const done = new Set(progress.done || []), unsure = new Set(progress.unsure || []);
   const changed = [];
   for (const a of accountsFor(roles)) {
+    // this device looks paused: no more sign-ins until the stop is over (review round 4)
+    if (guard && guard.throttled) return { changed, done: [...done], failedAt: a.key, error: devicePaused() };
     // unsure first: such an account is also recorded as done (round 1 L-M1)
     const state = progress.inProgress === a.key || unsure.has(a.key) ? "inProgress" : done.has(a.key) ? "done" : "todo";
     try {
@@ -577,7 +581,7 @@ export async function runChange({ auth, session, guard, now = today, onProgress 
     if (role === "leadership" && prog.done.includes(MAIN_KEY)) session.mainValue = p0.next;
     onProgress({ done: prog.done, inProgress: prog.inProgress });
   };
-  const r = await applyChange(ad, [role], session.content.roles, next, { overrides: p0.from || {}, progress: p0, record });
+  const r = await applyChange(ad, [role], session.content.roles, next, { overrides: p0.from || {}, progress: p0, record, guard });
   if (r.failedAt) return { ok: false, stage: "change", ...r };
   onProgress({ done: r.done, inProgress: null, verifying: true });
   const bad = await verify(ad, [role], next, guard);
@@ -592,6 +596,7 @@ export async function runChange({ auth, session, guard, now = today, onProgress 
       await session.write((x) => { x.pending = { ...x.pending, done: doneNow, inProgress: null, unsure: keys }; return x; });
     } catch (e) { error = e; }
     const why = bad.find((b) => b.why !== "refused") || bad[0];
+    if (!error && guard && guard.throttled) error = devicePaused();
     return { ok: false, stage: "verify", failedAt: why.key, done: doneNow, bad,
       error: error || Object.assign(new Error("verify"), { code: why.why === "refused" ? "mismatch" : why.code || why.why }) };
   }
@@ -774,6 +779,7 @@ export async function firstUse({ auth, store, guard, mainValue, expectGen = 0 },
   const formNo = {};          // tool -> accounts that refused the form's value in this call
   const opened = new Set();   // tools whose cut-off accounts are tried after all
   let cut = {};               // tool -> accounts not sent the form's value (the cap)
+  const wrongNow = new Set(); // accounts that refused a value in this call: at most one wrong try each per press
   // accounts of a's tool that refused the form's value, in this call or before (the guard)
   const noOf = (a, form) => Math.max(formNo[toolOf(a)] || 0,
     guard ? accountsFor([a.role]).filter((b) => b.project === a.project && guard.refusedBefore(b.key, form)).length : 0);
@@ -784,6 +790,7 @@ export async function firstUse({ auth, store, guard, mainValue, expectGen = 0 },
       const why = whyOf(e);
       if (why !== "refused") return { outcome: why === "rules" ? "error" : why, key: a.key, proven: pr };
       if (v === current[a.role]) formNo[toolOf(a)] = (formNo[toolOf(a)] || 0) + 1;
+      wrongNow.add(a.key);
       return "refused";
     } finally { if (s) await ad.close(s); }
   };
@@ -800,15 +807,16 @@ export async function firstUse({ auth, store, guard, mainValue, expectGen = 0 },
       const tries = [...new Set([typedHere, ...mine.filter((b) => b.key in pr).map((b) => pr[b.key]), form].filter(Boolean))];
       let took = false;
       for (const v of tries) {
+        // at most one wrong try per account per press (review round 4)
+        if (wrongNow.has(a.key)) break;
         // never resend a value this account already refused (only a value typed for it)
         if (v !== typedHere && guard && guard.refusedBefore(a.key, v)) continue;
         // the form's value refused by two accounts of this role in this tool (now
-        // or on an earlier press), and taken by no account of the role in any
-        // tool, is probably mistyped: not sent to the tool's other accounts (each
-        // wrong try counts toward Firebase pausing that account). Once any account
-        // took it, it is a value in use and every account is asked (one try each).
+        // or on an earlier press), and taken by none of them, is probably mistyped:
+        // not sent to the tool's other accounts (each wrong try counts toward
+        // Firebase pausing that account)
         if (v === form && v !== typedHere && !opened.has(tool) && noOf(a, form) >= 2
-          && !mine.some((b) => pr[b.key] === form)) { (cut[tool] = cut[tool] || []).push(a.key); continue; }
+          && !mine.some((b) => b.project === a.project && pr[b.key] === form)) { (cut[tool] = cut[tool] || []).push(a.key); continue; }
         const r = await tryOne(a, v);
         if (r === null) { took = true; break; }
         if (r !== "refused") return { stop: r };
@@ -822,12 +830,16 @@ export async function firstUse({ auth, store, guard, mainValue, expectGen = 0 },
   // Before calling the form's value wrong, ask the LAST account of a cut-off tool
   // once: a password change that stopped part way leaves the first accounts on
   // the new value and the rest on the old one (review round 2).
+  // Asked: the last cut-off account that has had no wrong try in this press and
+  // never refused the form's value; not when the tool already refused it three
+  // times and no account of the role took it (the same typo pressed again).
   let again = false;
   for (const [tool, keys] of Object.entries(cut)) {
-    const [role, project] = tool.split(" ");
-    const last = accountsFor([role]).filter((b) => b.project === project).pop();
-    if (!keys.includes(last.key)) continue;
-    const r = await tryOne(last, current[role]);
+    const [role] = tool.split(" "), form = current[role];
+    const ask = [...keys].reverse().map(byKey).find((b) => !wrongNow.has(b.key) && !(guard && guard.refusedBefore(b.key, form)));
+    if (!ask) continue;
+    if (noOf(ask, form) >= 3 && !accountsFor([role]).some((b) => pr[b.key] === form)) continue;
+    const r = await tryOne(ask, form);
     if (r === null) { opened.add(tool); again = true; } else if (r !== "refused") return r;
   }
   if (again) { res = await sweep(); if (res.stop) return res.stop; }
@@ -1032,6 +1044,7 @@ export function failureText(error, key) {
   const a = byKey(key), code = String((error && error.code) || "");
   const who = a ? accountName(key) : "An account";
   if (code === "changed-elsewhere") return TEXT.changedElsewhere;
+  if (code === "device-paused") return TEXT.throttled;
   if (code === "signed-out" || code === "locked-out") return TEXT.signedOut;
   if (isDisabled(error)) return `${who} is switched off. Switch it on in the Firebase console (${consoleWhere(a)}), then press Finish.`;
   if (isPasswordRule(error)) return `${who} refused the new password because of its own password rules. Ask the person who looks after the ED tools.`;

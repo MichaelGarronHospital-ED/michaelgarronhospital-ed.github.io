@@ -149,18 +149,60 @@ test("wording: the console names the email when a tool has several accounts of a
     "Motion Voting and Physician Hiring have different ED passwords. Set one new ED password for both now.");
 });
 
-test("round 3: first use where the dialog's value differs and the form's value is Physician Hiring's: no needless second dialog", async () => {
-  const W = "invented-ed-other-w4";
-  const passwords = all();
-  for (const k of ["voting:ed", "voting:ed-1", "voting:ed-19"]) passwords[k] = W;
+// each press: at most one wrong try per account (review round 4)
+async function presses(passwords, answers) {
   const c = counting(passwords);
   const ctx = { auth: c.auth, store: fresh(), guard: makeGuard(), mainValue: CUR.leadership };
-  const r = await firstUse(ctx, { ed: CUR.ed, guest: CUR.guest });
-  assert.equal(r.outcome, "refused");
-  const r2 = await firstUse(ctx, { ed: CUR.ed, guest: CUR.guest }, { overrides: { [r.keys[0]]: W }, proven: r.proven });
-  assert.equal(r2.outcome, "saved", JSON.stringify(r2.keys));
-  // no account got more than one wrong try
-  assert.ok(Object.values(c.wrong).every((n) => n <= 1), JSON.stringify(c.wrong));
+  let r = await firstUse(ctx, { ed: CUR.ed, guest: CUR.guest });
+  const overrides = {}; let n = 1;
+  for (;;) {
+    assert.ok(Object.values(c.wrong).every((x) => x <= 1), `press ${n}: ${JSON.stringify(c.wrong)}`);
+    if (r.outcome !== "refused") return { r, n };
+    for (const k of Object.keys(c.wrong)) delete c.wrong[k];
+    overrides[r.keys[0]] = answers[r.keys[0]];
+    r = await firstUse(ctx, { ed: CUR.ed, guest: CUR.guest }, { overrides, proven: r.proven });
+    n++;
+    assert.ok(n < 8, "too many presses");
+  }
+}
+
+test("round 3/4: first use with the tools on three values; one wrong try per account per press, then saved", async () => {
+  const W = "invented-ed-other-w4", Z = "invented-ed-other-z5";
+  const passwords = all();
+  for (const k of ["voting:ed", "voting:ed-1", "voting:ed-19"]) passwords[k] = W;
+  const answers = Object.fromEntries(Object.keys(passwords).map((k) => [k, passwords[k]]));
+  const a = await presses(passwords, answers);
+  assert.equal(a.r.outcome, "saved");
+  // three values: W, Z and the form's (Physician Hiring's)
+  const p2 = all();
+  for (const k of ["voting:ed", "voting:ed-1"]) p2[k] = W;
+  for (let k = 2; k <= 19; k++) p2[`voting:ed-${k}`] = Z;
+  const b = await presses(p2, Object.fromEntries(Object.keys(p2).map((k) => [k, p2[k]])));
+  assert.equal(b.r.outcome, "saved");
+});
+
+test("round 4: Finish while this device looks paused sends nothing and says wait 15 minutes", async () => {
+  const { startChange, finishChange, makeGuard: mg, failureText: ft, TEXT: T } = await import("../../core.js");
+  const s = await seeded();
+  let t = 1000;
+  const g = mg({ now: () => t });
+  const inner = s.auth.open;
+  let sent = 0;
+  s.auth.open = async (a, pw) => { sent++; return inner(a, pw); };
+  const ctx = { auth: s.auth, session: s.session, guard: g, now: () => "2026-12-12T12:00:00.000Z" };
+  await startChange(ctx, "ed", "invented-ed-new-77");
+  // paused in a row in two tools: the guard's stop
+  g.notePaused("voting:ed-1"); g.notePaused("hiring:committee");
+  assert.ok(g.throttled);
+  sent = 0;
+  const f = await finishChange(ctx);
+  assert.equal(f.ok, false);
+  assert.equal(sent, 0, "signed in while this device looked paused");
+  assert.equal(ft(f.error, f.failedAt), T.throttled);
+  // after the stop, Finish finishes
+  t += 15 * 60000 + 1;
+  const f2 = await finishChange(ctx);
+  assert.equal(f2.ok, true, f2.error && f2.error.message);
 });
 
 test("round 3: the check after a change stops signing in once this device looks paused", async () => {
