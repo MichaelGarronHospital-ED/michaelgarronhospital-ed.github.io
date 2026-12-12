@@ -216,3 +216,18 @@ test("round 3: the check after a change stops signing in once this device looks 
   assert.equal(bad.length, 20);   // ed@ took it; three paused, then the other seventeen not asked
   assert.equal(sent, 4);   // ed@ plus the three that answered "paused"
 });
+
+test("round 5: a new change while this device looks paused sends nothing and starts nothing", async () => {
+  const { changePassword, makeGuard: mg, failureText: ft, TEXT: T } = await import("../../core.js");
+  const s = await seeded();
+  const g = mg();
+  const inner = s.auth.open;
+  let sent = 0;
+  s.auth.open = async (a, pw) => { sent++; return inner(a, pw); };
+  g.notePaused("voting:ed-1"); g.notePaused("hiring:committee");
+  const r = await changePassword({ auth: s.auth, session: s.session, guard: g, now: () => "2026-12-12T12:00:00.000Z" }, "guest", "invented-guest-new-88");
+  assert.equal(r.ok, false);
+  assert.equal(sent, 0);
+  assert.equal(s.session.content.pending, null);
+  assert.equal(ft(r.error, r.failedAt), T.throttled);
+});

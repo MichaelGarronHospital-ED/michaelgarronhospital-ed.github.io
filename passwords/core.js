@@ -610,6 +610,8 @@ export async function runChange({ auth, session, guard, now = today, onProgress 
 // Change now: Check first, Start, then run. -> { ok, stage, ... }; a refusal
 // at Check is { ok: false, stage: "check", results } (the stale flow).
 export async function changePassword(ctx, role, value, { from = {}, known = {} } = {}) {
+  // this device looks paused: nothing is sent and nothing starts (review round 5)
+  if (ctx.guard && ctx.guard.throttled) return { ok: false, stage: "paused", failedAt: null, done: [], error: devicePaused() };
   const pre = await checkFirst(ctx, role, from, known);
   if (!pre.ok) {
     // a refusal may only mean another device changed a password meanwhile:
@@ -699,6 +701,7 @@ export async function checkTyped({ auth, session, guard }, role, key, typed, { s
     catch (e) { return isRefusal(e) ? "refused" : whyOf(e) === "throttled" ? "throttled" : "error"; }
     finally { if (s) await ad.close(s); }
   };
+  if (guard && guard.throttled) return { outcome: "throttled", known: k };   // this device looks paused: nothing sent
   if (guard) guard.forget(key);      // a person typed it
   const first = await tryOne(a, typed);
   if (first !== "ok") return { outcome: first, known: k, key };

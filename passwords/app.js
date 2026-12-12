@@ -514,6 +514,7 @@ async function runFlow(ctl, r, start, again = {}) {
     return stepNote(ctl, "Nothing was changed", C.TEXT.noSave, "bad");
   }
   if (res.ok) { roleIsFine(r); return stepDone(ctl, r); }
+  if (res.stage === "paused") return stepNote(ctl, "Nothing was changed", C.TEXT.throttled, "bad");
   if (res.stage === "check") {
     const bad = res.results[res.results.length - 1];
     // (Check first also proves the other roles' hiring accounts: round 1 m1)
