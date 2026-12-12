@@ -9,10 +9,10 @@
 //  minutes without use (no change running) or 5 minutes in the background
 //  drops it all and shows the gate again.
 // ============================================================================
-import { CONFIGS, ADMIN_FIREBASE } from "./config.js?v=8";
-import * as C from "./core.js?v=8";
-import { makeStore, firestoreLite, SDK_BASE } from "./store.js?v=8";
-import { escapeHtml as h, ss, ls, flowDialog, isTouch, announce, enterMovesOn } from "./util.js?v=8";
+import { CONFIGS, ADMIN_FIREBASE } from "./config.js?v=9";
+import * as C from "./core.js?v=9";
+import { makeStore, firestoreLite, SDK_BASE } from "./store.js?v=9";
+import { escapeHtml as h, ss, ls, flowDialog, isTouch, announce, enterMovesOn } from "./util.js?v=9";
 
 // The test build points every app at the local emulators by replacing the
 // next line (passwords/tests/make-site.mjs). Live it is always null.
@@ -42,13 +42,13 @@ const OUT_KEY = "ed_pw_out";
 const OUT_TEXT = { idle: C.TEXT.idleOut, hidden: C.TEXT.hiddenOut, "signed-out": C.TEXT.signedOut, logout: C.TEXT.loggedOut };
 const iso = () => new Date().toISOString();
 const toolOf = (key) => C.TOOL_OF[C.ACCOUNTS.find((a) => a.key === key).project];
-// "Motion Voting", or "Motion Voting (ED account 3)" for one of the ten voting ED accounts
+// "Motion Voting", or "Motion Voting (ED account 3)" for one of the nineteen more voting ED accounts
 const usedBy = (key) => { const a = C.ACCOUNTS.find((x) => x.key === key); return `${capital(toolOf(key))}${a.n ? ` (${C.ROLE_WORD[a.role]} account ${a.n})` : ""}`; };
 const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 let FB = null;            // { app, auth, au, sdk, db, fs }
 let S = null;             // { store, guard, adapter, session, mainValue (first use only) }
-let Q = null;             // the quiet check: { checked: Set, status: {}, stale: {}, finishing: [], stopped }
+let Q = null;             // the quiet check: { checked: Set, status: {}, stale: {}, finishing: [], paused: [], stopped }
 const shown = {};         // role -> timer while its value is on screen
 const diffFrom = {};      // role -> { key: value } when a role's accounts differ (memory only)
 const SEEN = new Set();   // every value a person typed in this tab: "in use" for a new one (round 1 m1)
@@ -203,6 +203,7 @@ function render(lead = "") {
     <p class="pw-foot"><a href="./">All ED tools</a></p>`;
   for (const r of Object.keys(shown)) paintValue(r, true);
   if (Q && Q.stopped) pageMsg(C.TEXT.throttled, "warn");
+  else if (Q && Q.paused.some((k) => S.guard.isPaused(k))) pageMsg(C.pausedText(Q.paused.filter((k) => S.guard.isPaused(k)), C.PAUSED_BANNER_END), "warn");
   if (keep && keep.act) {
     const b = document.querySelector(`#app button[data-act="${keep.act}"][data-role="${keep.role}"]`);
     if (b && !b.disabled) b.focus();
@@ -233,7 +234,7 @@ function rowHtml(r) {
     status = C.staleRowText(r); kind = "is-bad";
     if (blocked) second = blocked;
   } else if (stale.length) {
-    status = C.staleText(stale[0]); kind = "is-bad";
+    status = C.staleText(stale[0], stale.length - 1); kind = "is-bad";
     // while another change is pending, it has to be finished first (round 1 m4)
     if (blocked) second = blocked;
     else extra = `<button type="button" class="ed-btn ed-btn-filled" data-act="stale" data-role="${r}" data-key="${h(stale[0])}">Type the one in use</button>`;
@@ -331,7 +332,7 @@ function onAppClick(e) {
 
 // ------------------------------------------------------------------ the quiet check (B.6.4)
 async function runQuiet() {
-  Q = { checked: new Set(), status: {}, stale: {}, finishing: [], stopped: null };
+  Q = { checked: new Set(), status: {}, stale: {}, finishing: [], paused: [], stopped: null };
   $("app").dataset.quiet = "running";   // "done" when every row was checked
   render();
   for (const r of C.ROLES) {
@@ -343,6 +344,7 @@ async function runQuiet() {
     if (out) {
       if (out.stale[r] && !diffFrom[r]) Q.stale[r] = out.stale[r];
       Q.finishing.push(...out.finishing);
+      for (const k of out.paused) if (!Q.paused.includes(k)) Q.paused.push(k);
       if (out.stopped) Q.stopped = out.stopped;
     }
     Q.checked.add(r);
@@ -350,6 +352,17 @@ async function runQuiet() {
     if (!document.querySelector("#flowWrap:not([hidden])")) render();
   }
   if (Q.stopped) for (const r of C.ROLES) Q.checked.add(r);
+  // a paused account was skipped, or the checks stopped: check again once the
+  // pause (or the stop) is over; while a dialog is open, a little later
+  if (Q.paused.length || Q.stopped) {
+    const mine = Q;
+    const later = (ms) => setTimeout(() => {
+      if (!S || !S.session || Q !== mine) return;
+      if (running || document.querySelector("#flowWrap:not([hidden])")) return later(30000);
+      runQuiet();
+    }, ms);
+    later((Q.stopped ? C.STOP_MS : C.PAUSE_MS) + 2000);
+  }
   $("app").dataset.quiet = "done";
   if (!document.querySelector("#flowWrap:not([hidden])")) render();
 }
@@ -358,6 +371,7 @@ function roleIsFine(r) {
   if (!Q) return;
   delete Q.stale[r]; delete diffFrom[r];
   Q.finishing = Q.finishing.filter((k) => !C.accountsFor([r]).some((a) => a.key === k));
+  Q.paused = Q.paused.filter((k) => !C.accountsFor([r]).some((a) => a.key === k));
   for (const a of C.accountsFor([r])) Q.status[a.key] = "ok";
 }
 
@@ -500,6 +514,7 @@ async function runFlow(ctl, r, start, again = {}) {
     return stepNote(ctl, "Nothing was changed", C.TEXT.noSave, "bad");
   }
   if (res.ok) { roleIsFine(r); return stepDone(ctl, r); }
+  if (res.stage === "paused") return stepNote(ctl, "Nothing was changed", C.TEXT.throttled, "bad");
   if (res.stage === "check") {
     const bad = res.results[res.results.length - 1];
     // (Check first also proves the other roles' hiring accounts: round 1 m1)
@@ -557,7 +572,7 @@ function stepFix(ctl, r, key) {
         try { out = await C.fixAccount(ctx(), key, typed); } catch (e) { btn.disabled = false; if (e && e.code === "changed-elsewhere") return elsewhere(c); showErr([C.TEXT.noSave]); return; }
         btn.disabled = false;
         if (out.outcome === "refused") { showErr([C.TEXT.typedWrong], "pwFix"); return; }
-        if (out.outcome === "throttled") { showErr([C.TEXT.throttled]); return; }
+        if (out.outcome === "throttled") { showErr([C.pausedText([key])]); return; }
         if (out.outcome === "error") { showErr([C.TEXT.noConnection]); return; }
         runFlow(c, r, (x) => C.finishChange(x));
       } }] });
@@ -647,7 +662,7 @@ function stepStale(ctl, r, key, known, fromChange) {
         btn.disabled = false;
         const o = res.outcome;
         if (o === "refused") return showErr([C.TEXT.typedWrong], "pwTyped");
-        if (o === "throttled") return showErr([C.TEXT.throttled]);
+        if (o === "throttled") return showErr([res.key ? C.pausedText([res.key]) : C.TEXT.throttled]);
         if (o === "error") return showErr([C.TEXT.noConnection]);
         if (o === "need-more") return stepStale(c, r, res.keys[0], res.known, fromChange);
         if (o === "ok") { roleIsFine(r); return stepNote(c, "Nothing to change", C.TEXT.sameAsSaved, "good"); }
@@ -720,6 +735,7 @@ async function firstUseDone(res) {
   }
   if (res.outcome === "invalid") return showErr(res.errors, !val("fuEd") ? "fuEd" : "fuGuest");
   if (res.outcome === "same") return showErr([C.TEXT.sameInUse], "fuEd");
+  if (res.outcome === "form-wrong") return showErr([C.formWrongText(res.role)], res.role === "ed" ? "fuEd" : "fuGuest");
   if (res.outcome !== "saved") return showErr([C.checkFailText(res.outcome, res.key)]);
   S.session = res.session; S.mainValue = null;
   // every role whose tools disagree is marked on its row; the first opens now

@@ -285,7 +285,8 @@ for (const kind of H.browsersToRun()) {
       await p.fill("#pwTyped", V.console);
       await H.dialogClick(p, "Check");
       await H.waitDialog(p, "New ED password");
-      assert.ok((await H.dialogText(p)).includes(differText("ed", {})));
+      // only one of Motion Voting's own twenty differs: said so
+      assert.ok((await H.dialogText(p)).includes(differText("ed", { "voting:ed": V.console })));
       await H.saveNew(p, V.ed2);
       await H.waitDialog(p, "Done");
       await accepts("ed", V.ed2);

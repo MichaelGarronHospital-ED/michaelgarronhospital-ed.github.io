@@ -426,7 +426,7 @@ test("Leadership stopped after the own account changed, before its write: NEW op
 });
 
 // ---------------------------------------------------------------- quiet check (B.6.4)
-test("the quiet check: all fine; a stale account; skipped once refused; too-many-requests stops it", async () => {
+test("the quiet check: all fine; a stale account; skipped once refused; one paused account is skipped, the rest go on", async () => {
   const s = await seeded();
   const q = await quietCheck(ctxOf(s));
   assert.equal(q.results.length, 25);
@@ -441,8 +441,10 @@ test("the quiet check: all fine; a stale account; skipped once refused; too-many
   assert.ok(q3.results.find((x) => x.key === "voting:ed").skipped);
   s.auth.throttleOn = "hiring:admin";
   const q4 = await quietCheck({ ...ctxOf(s), guard: makeGuard() });
-  assert.equal(q4.stopped, "throttled");
-  assert.deepEqual(q4.results.map((x) => x.key), ["admin:leadership", "voting:leadership", "hiring:admin"]);
+  // Firebase pauses one account, not the device (tested 2026-12-12)
+  assert.equal(q4.stopped, null);
+  assert.deepEqual(q4.paused, ["hiring:admin"]);
+  assert.equal(q4.results.length, 25);
 });
 
 test("the quiet check during a pending change never reports stale for that role (finishing order)", async () => {
@@ -504,7 +506,8 @@ test("stale: the role's accounts now differ, Change opens at once with from; Sav
   const d = await checkTyped(ctxOf(s), "ed", "voting:ed", "invented-console-value-18", { status });
   assert.equal(d.outcome, "differ");
   assert.deepEqual(d.from, { "voting:ed": "invented-console-value-18" });
-  assert.equal(differText("ed", d.from), "Motion Voting and Physician Hiring have different ED passwords. Set one new ED password for both now.");
+  // only one of Motion Voting's own twenty differs
+  assert.equal(differText("ed", d.from), "Not all of Motion Voting's ED accounts have the same password. Set one new ED password for every tool now.");
   // the new value may not be the typed one
   assert.ok(validateChange(s.session.content, "ed", "invented-console-value-18", "invented-console-value-18", d.from).length);
   const r = await changePassword(ctxOf(s), "ed", NEXT.ed, { from: d.from });
