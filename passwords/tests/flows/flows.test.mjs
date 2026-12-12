@@ -295,9 +295,10 @@ for (const kind of H.browsersToRun()) {
       await finish(p);
     });
 
-    it("8b stale: both ED accounts changed to the same value: one write, Show shows it", T, async () => {
+    it("8b stale: all twenty-one ED accounts changed to the same value: one write, Show shows it", T, async () => {
       await H.reset(); await H.seedVault(CUR);
-      await H.setPassword("voting:ed", V.same); await H.setPassword("hiring:committee", V.same);
+      // as the break-glass script does: Motion Voting's twenty ED accounts and Physician Hiring's
+      for (const k of H.keysOf("ed")) await H.setPassword(k, V.same);
       const p = await signedIn();
       const gen = (await H.rawVault()).gen;
       await H.rowButton(p, "ed", "stale").click();
@@ -429,6 +430,9 @@ for (const kind of H.browsersToRun()) {
       await H.saveNew(p, V.ed2);
       await H.waitDialog(p, "Changing the ED password");
       await p.waitForFunction(() => document.querySelector(".pw-steps .is-now"));
+      // one row per tool: Motion Voting's twenty ED accounts are one row with a count (voting-17)
+      assert.deepEqual(await p.locator(".pw-steps li").allTextContents(),
+        ["Motion Voting, 20 ED accounts: changing... (0 of 20)", "Physician Hiring, ED account: waiting"]);
       assert.equal(await p.evaluate(() => document.querySelector("#top").inert), true, "Log out can be pressed during a change");
       const during = await p.evaluate(() => { const b = document.querySelector("#logout"); b.click(); return [b.disabled, b.textContent]; });
       assert.deepEqual(during, [false, "Log out"], "a scripted Log out during a change did something");
@@ -541,7 +545,9 @@ for (const kind of H.browsersToRun()) {
       await p.waitForFunction(() => window.__live.some((t) => t.startsWith("Done")));
       const live = await p.evaluate(() => window.__live);
       assert.equal(live.filter((t) => t.startsWith("Changing the ED password")).length, 1, JSON.stringify(live));
-      assert.ok(live.includes("Motion Voting, ED account: changed"), JSON.stringify(live));
+      // Motion Voting's twenty ED accounts are one row, read out once when all are done
+      assert.ok(live.includes("Motion Voting, 20 ED accounts: changed"), JSON.stringify(live));
+      assert.equal(live.filter((t) => /Motion Voting.*ED account/.test(t)).length, 1, JSON.stringify(live));
       assert.ok(live.includes("Physician Hiring, ED account: changed"), JSON.stringify(live));
       await finish(p);
     });

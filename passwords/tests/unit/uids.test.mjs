@@ -20,8 +20,20 @@ test("the admin uid in config.js equals the one in firestore.rules", () => {
   else assert.equal(inRules[0], admin);
 });
 
-test("every other account has a uid, and the six emails are the Phase A .invalid ones", () => {
-  for (const a of ACCOUNTS) if (a.key !== "admin:leadership") assert.match(a.uid, /^[A-Za-z0-9]{20,40}$/, a.key);
+// Motion Voting's nineteen extra ED accounts (voting-17) have fixed, chosen uids ed-pool-1 to 19,
+// not Firebase-made ones; every other account keeps the strict Firebase shape.
+const POOL = Array.from({ length: 19 }, (_, i) => `voting:ed-${i + 1}`);
+test("every other account has a uid, and the twenty-five emails are the Phase A .invalid ones", () => {
+  assert.deepEqual(ACCOUNTS.filter((a) => a.n).map((a) => a.key), POOL);
+  for (const a of ACCOUNTS) {
+    if (a.key === "admin:leadership") continue;
+    if (POOL.includes(a.key)) {
+      assert.equal(a.uid, `ed-pool-${a.n}`, a.key);
+      assert.equal(a.email, `ed-${a.n}@mgh-ed-voting.invalid`, a.key);
+      assert.equal(a.project, "voting", a.key);
+      assert.equal(a.role, "ed", a.key);
+    } else assert.match(a.uid, /^[A-Za-z0-9]{20,40}$/, a.key);
+  }
   assert.equal(new Set(ACCOUNTS.map((a) => a.uid)).size, ACCOUNTS.length);
   for (const a of ACCOUNTS) assert.match(a.email, /@mgh-ed-(admin|hiring|voting)\.invalid$/);
 });

@@ -9,10 +9,10 @@
 //  minutes without use (no change running) or 5 minutes in the background
 //  drops it all and shows the gate again.
 // ============================================================================
-import { CONFIGS, ADMIN_FIREBASE } from "./config.js?v=7";
-import * as C from "./core.js?v=7";
-import { makeStore, firestoreLite, SDK_BASE } from "./store.js?v=7";
-import { escapeHtml as h, ss, ls, flowDialog, isTouch, announce, enterMovesOn } from "./util.js?v=7";
+import { CONFIGS, ADMIN_FIREBASE } from "./config.js?v=8";
+import * as C from "./core.js?v=8";
+import { makeStore, firestoreLite, SDK_BASE } from "./store.js?v=8";
+import { escapeHtml as h, ss, ls, flowDialog, isTouch, announce, enterMovesOn } from "./util.js?v=8";
 
 // The test build points every app at the local emulators by replacing the
 // next line (passwords/tests/make-site.mjs). Live it is always null.
@@ -42,6 +42,8 @@ const OUT_KEY = "ed_pw_out";
 const OUT_TEXT = { idle: C.TEXT.idleOut, hidden: C.TEXT.hiddenOut, "signed-out": C.TEXT.signedOut, logout: C.TEXT.loggedOut };
 const iso = () => new Date().toISOString();
 const toolOf = (key) => C.TOOL_OF[C.ACCOUNTS.find((a) => a.key === key).project];
+// "Motion Voting", or "Motion Voting (ED account 3)" for one of the ten voting ED accounts
+const usedBy = (key) => { const a = C.ACCOUNTS.find((x) => x.key === key); return `${capital(toolOf(key))}${a.n ? ` (${C.ROLE_WORD[a.role]} account ${a.n})` : ""}`; };
 const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 let FB = null;            // { app, auth, au, sdk, db, fs }
@@ -446,11 +448,25 @@ async function runFlow(ctl, r, start, again = {}) {
   const state = Object.fromEntries(accts.map((a) => [a.key, "wait"]));
   const p0 = S.session.content.pending;
   if (p0) for (const k of p0.done || []) state[k] = "done";
+  // one row per tool: Motion Voting's twenty ED accounts are one row with a count, so the
+  // list stays short on a phone (voting-17)
+  const groups = [];
+  for (const a of accts) {
+    const g = groups.find((x) => x.project === a.project);
+    if (g) g.keys.push(a.key); else groups.push({ project: a.project, keys: [a.key], label: a.label });
+  }
+  for (const g of groups) if (g.keys.length > 1) g.label = `${capital(C.TOOL_OF[g.project])}, ${g.keys.length} ${w} accounts`;
+  const groupState = (g) => {
+    const n = g.keys.length, k = g.keys.filter((x) => state[x] === "done").length;
+    if (k === n) return { cls: "done", text: "changed", done: true };
+    if (k > 0 || g.keys.some((x) => state[x] === "now")) return { cls: "now", text: n > 1 ? `changing... (${k} of ${n})` : "changing...", done: false };
+    return { cls: "wait", text: "waiting", done: false };
+  };
   let verifying = false, first = true, say = null;
   const paint = (text = C.TEXT.keepOpen) => {
     // read out the whole step once, then only the account that just changed (round 2 m2)
     ctl.step({ title: `Changing the ${w} password`, focus: first, say: first ? undefined : say || false, html: `<p id="pwErr" class="pw-msg is-busy">${h(text)}</p>
-      <ul class="pw-steps">${accts.map((a) => `<li class="is-${state[a.key]}">${h(a.label)}: ${state[a.key] === "done" ? "changed" : state[a.key] === "now" ? "changing..." : "waiting"}</li>`).join("")}</ul>
+      <ul class="pw-steps">${groups.map((g) => { const st = groupState(g); return `<li class="is-${st.cls}">${h(g.label)}: ${st.text}</li>`; }).join("")}</ul>
       ${verifying ? `<p class="ed-hint">Checking each tool takes the new password...</p>` : ""}` });
     first = false;
   };
@@ -461,11 +477,12 @@ async function runFlow(ctl, r, start, again = {}) {
   try {
     res = await start(ctx({ onProgress: (p) => {
       say = null;
+      const before = groups.map((g) => groupState(g).done);
       for (const a of accts) {
         const was = state[a.key];
         state[a.key] = p.done.includes(a.key) ? "done" : p.inProgress === a.key ? "now" : was === "done" ? "done" : "wait";
-        if (was !== "done" && state[a.key] === "done") say = `${a.label}: changed`;
       }
+      groups.forEach((g, i) => { if (!before[i] && groupState(g).done) say = `${g.label}: changed`; });
       if (p.verifying && !verifying) say = "Checking each tool takes the new password.";
       if (p.verifying) verifying = true;
       paint();
@@ -528,7 +545,7 @@ function stepFix(ctl, r, key) {
   const w = C.ROLE_WORD[r];
   ctl.step({ title: "Not finished", html: `${msgLine}
       <p>${h(C.failureText({ code: "refused" }, key))}</p>
-      ${field("pwFix", `${w} password used by ${capital(toolOf(key))}`)}`,
+      ${field("pwFix", `${w} password used by ${usedBy(key)}`)}`,
     wire: wireShow,
     buttons: [{ label: "Close", kind: "tinted", run: (c) => c.close(null) },
       { label: "Check", kind: "filled", run: async (c, btn) => {
@@ -616,7 +633,7 @@ function stepStale(ctl, r, key, known, fromChange) {
   const w = C.ROLE_WORD[r];
   ctl.step({ title: `The ${w} password in use`, html: `${msgLine}
       <p>${h(C.staleText(key))}</p>
-      ${field("pwTyped", `${w} password used by ${capital(toolOf(key))}`)}`,
+      ${field("pwTyped", `${w} password used by ${usedBy(key)}`)}`,
     wire: wireShow,
     buttons: [{ label: "Cancel", kind: "tinted", run: (c) => c.close(null) },
       { label: "Check", kind: "filled", run: async (c, btn) => {
@@ -716,9 +733,9 @@ async function firstUseDone(res) {
 function askFirstUse(firstKey) {
   let after = null;
   const paint = (c, key) => {
-    const a = C.ACCOUNTS.find((x) => x.key === key), w = C.ROLE_WORD[a.role], tool = capital(toolOf(key));
+    const a = C.ACCOUNTS.find((x) => x.key === key), w = C.ROLE_WORD[a.role], tool = usedBy(key);
     c.step({ title: `The ${w} password in use`, html: `${msgLine}
-        <p>${h(`${tool}'s ${w} account doesn't accept that ${w} password. Type the one it uses.`)}</p>
+        <p>${h(`${C.accountName(key)} doesn't accept that ${w} password. Type the one it uses.`)}</p>
         ${field("pwTyped", `${w} password used by ${tool}`)}`,
       wire: wireShow,
       buttons: [{ label: "Cancel", kind: "tinted", run: (x) => x.close(null) },

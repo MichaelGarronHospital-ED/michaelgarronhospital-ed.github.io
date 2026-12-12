@@ -37,8 +37,8 @@
 //  `store` is store.js (read, write); the tests pass a fake.
 // ============================================================================
 
-import { ACCOUNTS as CONFIG_ACCOUNTS, ADMIN_FIREBASE, CONFIGS } from "./config.js?v=7";
-import { makeLock, seal, openVault, openWithLocks, withoutNext } from "./vault.js?v=7";
+import { ACCOUNTS as CONFIG_ACCOUNTS, ADMIN_FIREBASE, CONFIGS } from "./config.js?v=8";
+import { makeLock, seal, openVault, openWithLocks, withoutNext } from "./vault.js?v=8";
 
 export const ROLES = Object.freeze(["leadership", "ed", "guest"]);
 export const ROLE_WORD = Object.freeze({ leadership: "Admin", ed: "ED", guest: "Guest" });
@@ -47,7 +47,7 @@ const TOOL_TITLE = Object.freeze({ admin: "The ED tools passwords page", voting:
 export const PROJECT_ID = Object.freeze(Object.fromEntries(Object.entries(CONFIGS).map(([k, c]) => [k, c.projectId])));
 export const MAIN_KEY = "admin:leadership";
 export const ACCOUNTS = Object.freeze(CONFIG_ACCOUNTS.map((a) => Object.freeze({
-  ...a, label: `${TOOL_TITLE[a.project]}, ${ROLE_WORD[a.role]} account`, ...(a.key === MAIN_KEY ? { main: true } : {}),
+  ...a, label: `${TOOL_TITLE[a.project]}, ${ROLE_WORD[a.role]} account${a.n ? ` ${a.n}` : ""}`, ...(a.key === MAIN_KEY ? { main: true } : {}),
 })));
 const byKey = (k) => ACCOUNTS.find((a) => a.key === k);
 // in the order they are changed
@@ -230,10 +230,17 @@ export async function verify(auth, roles, next) {
 export function halfDoneText(roles, done) {
   const lines = [];
   for (const r of roles) {
-    const accts = ACCOUNTS.filter((a) => a.role === r);
-    const newIn = [...new Set(accts.filter((a) => done.includes(a.key)).map((a) => TOOL_OF[a.project]))];
-    const oldIn = [...new Set(accts.filter((a) => !done.includes(a.key)).map((a) => TOOL_OF[a.project]))];
-    if (newIn.length && oldIn.length) lines.push(`The ${ROLE_WORD[r]} password is new in ${list(newIn)} but still old in ${list(oldIn)}.`);
+    const accts = ACCOUNTS.filter((a) => a.role === r), w = ROLE_WORD[r];
+    const newIn = [], oldIn = [], part = [];
+    for (const p of [...new Set(accts.map((a) => a.project))]) {
+      const mine = accts.filter((a) => a.project === p), k = mine.filter((a) => done.includes(a.key)).length;
+      if (k === mine.length) newIn.push(TOOL_OF[p]);
+      else if (k === 0) oldIn.push(TOOL_OF[p]);
+      else part.push(`${k} of ${TOOL_OF[p]}'s ${mine.length} ${w} accounts`);
+    }
+    // "new in 3 of Motion Voting's 10 ED accounts but still old in the rest and Physician Hiring"
+    const isNew = [...newIn, ...part], isOld = [...(part.length ? ["the rest"] : []), ...oldIn];
+    if (isNew.length && isOld.length) lines.push(`The ${w} password is new in ${list(isNew)} but still old in ${list(isOld)}.`);
   }
   return lines;
 }
@@ -839,6 +846,13 @@ export const gateWrongText = (paused) => "Incorrect password. This page needs th
 const shortDay = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""; };
 export const longDay = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : ""; };
 const toolTitle = (a) => TOOL_TITLE[a.project];
+// "Motion Voting's ED account", or "Motion Voting's ED account 3" for one of the ten
+export function accountName(key) {
+  const a = byKey(key);
+  return `${toolTitle(a)}'s ${ROLE_WORD[a.role]} account${a.n ? ` ${a.n}` : ""}`;
+}
+// where to find it in the Firebase console (names the email when a tool has several)
+const consoleWhere = (a) => `project ${PROJECT_ID[a ? a.project : "admin"]}, Authentication, Users${a && a.n ? `, ${a.email}` : ""}`;
 
 export const TEXT = Object.freeze({
   intro: "Change a password here and it changes in every tool.",
@@ -876,7 +890,7 @@ export const roleTools = (r) => { const t = [...new Set(accountsFor([r]).filter(
 // "Motion Voting's ED account doesn't accept the saved ED password. ..."
 export function staleText(key) {
   const a = byKey(key), w = ROLE_WORD[a.role];
-  return `${toolTitle(a)}'s ${w} account doesn't accept the saved ${w} password. Someone may have changed it another way.`;
+  return `${accountName(key)} doesn't accept the saved ${w} password. Someone may have changed it another way.`;
 }
 export const staleRowText = (role) => `Not the same in every tool. Set a new ${ROLE_WORD[role]} password.`;
 export function sameAsText(role, other) {
@@ -900,10 +914,10 @@ export function pendingText(content) {
 // a named account and the fix, once something changed (B.5.4)
 export function failureText(error, key) {
   const a = byKey(key), code = String((error && error.code) || "");
-  const who = a ? `${toolTitle(a)}'s ${ROLE_WORD[a.role]} account` : "An account";
+  const who = a ? accountName(key) : "An account";
   if (code === "changed-elsewhere") return TEXT.changedElsewhere;
   if (code === "signed-out" || code === "locked-out") return TEXT.signedOut;
-  if (isDisabled(error)) return `${who} is switched off. Switch it on in the Firebase console (project ${PROJECT_ID[a ? a.project : "admin"]}, Authentication, Users), then press Finish.`;
+  if (isDisabled(error)) return `${who} is switched off. Switch it on in the Firebase console (${consoleWhere(a)}), then press Finish.`;
   if (isPasswordRule(error)) return `${who} refused the new password because of its own password rules. Ask the person who looks after the ED tools.`;
   if (isThrottle(error)) return TEXT.throttled;
   if (code === "refused") return `${who} doesn't accept the saved password or the new one. Someone may have changed it another way. Type the one in use.`;
@@ -939,9 +953,9 @@ export function changeWarnings(role) {
 // why: "refused" | "throttled" | "disabled" | "error"
 export function checkFailText(why, key) {
   const a = byKey(key);
-  const who = a ? `${toolTitle(a)}'s ${ROLE_WORD[a.role]} account` : "An account";
+  const who = a ? accountName(key) : "An account";
   if (why === "throttled") return TEXT.throttled;
-  if (why === "disabled") return `${who} is switched off, so nothing was changed. Switch it on in the Firebase console (project ${PROJECT_ID[a ? a.project : "admin"]}, Authentication, Users), then try again.`;
+  if (why === "disabled") return `${who} is switched off, so nothing was changed. Switch it on in the Firebase console (${consoleWhere(a)}), then try again.`;
   if (why === "refused" && a) return staleText(key);
   return "Couldn't reach the sign-in service, so nothing was changed. Check the connection and try again.";
 }

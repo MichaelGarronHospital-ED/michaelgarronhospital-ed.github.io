@@ -35,9 +35,9 @@ test("no inline script, no inline style, no inline handler", () => {
 
 test("boot.js runs first as a classic script, then theme.js, then the module; the shared look, the theme, then the page's own", () => {
   const scripts = [...html.matchAll(/<script ([^>]*)><\/script>/g)].map((m) => m[1]);
-  assert.deepEqual(scripts, ['src="passwords/boot.js?v=7"', 'src="theme.js?v=7"', 'type="module" src="passwords/app.js?v=7"']);
+  assert.deepEqual(scripts, ['src="passwords/boot.js?v=8"', 'src="theme.js?v=8"', 'type="module" src="passwords/app.js?v=8"']);
   const css = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map((m) => m[1]);
-  assert.deepEqual(css, ["shared/ed-ui.css?v=7", "theme.css?v=7", "passwords/styles.css?v=7"]);
+  assert.deepEqual(css, ["shared/ed-ui.css?v=8", "theme.css?v=8", "passwords/styles.css?v=8"]);
 });
 
 test("the dashboard gear opens this page (PR B, after Alvin's phone check 2026-10-18)", () => {
