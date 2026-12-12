@@ -344,7 +344,7 @@ async function runQuiet() {
     if (out) {
       if (out.stale[r] && !diffFrom[r]) Q.stale[r] = out.stale[r];
       Q.finishing.push(...out.finishing);
-      Q.paused.push(...out.paused);
+      for (const k of out.paused) if (!Q.paused.includes(k)) Q.paused.push(k);
       if (out.stopped) Q.stopped = out.stopped;
     }
     Q.checked.add(r);
@@ -352,10 +352,16 @@ async function runQuiet() {
     if (!document.querySelector("#flowWrap:not([hidden])")) render();
   }
   if (Q.stopped) for (const r of C.ROLES) Q.checked.add(r);
-  // a paused account was skipped: check again once its pause is over
-  if (Q.paused.length && !Q.stopped) {
+  // a paused account was skipped, or the checks stopped: check again once the
+  // pause (or the stop) is over; while a dialog is open, a little later
+  if (Q.paused.length || Q.stopped) {
     const mine = Q;
-    setTimeout(() => { if (S && S.session && Q === mine && !document.querySelector("#flowWrap:not([hidden])")) runQuiet(); }, C.PAUSE_MS + 2000);
+    const later = (ms) => setTimeout(() => {
+      if (!S || !S.session || Q !== mine) return;
+      if (running || document.querySelector("#flowWrap:not([hidden])")) return later(30000);
+      runQuiet();
+    }, ms);
+    later((Q.stopped ? C.STOP_MS : C.PAUSE_MS) + 2000);
   }
   $("app").dataset.quiet = "done";
   if (!document.querySelector("#flowWrap:not([hidden])")) render();

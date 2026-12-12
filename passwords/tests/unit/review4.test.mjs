@@ -148,3 +148,29 @@ test("wording: the console names the email when a tool has several accounts of a
   assert.equal(differText("ed", Object.fromEntries(ed.filter((k) => k.startsWith("voting")).map((k) => [k, "x"]))),
     "Motion Voting and Physician Hiring have different ED passwords. Set one new ED password for both now.");
 });
+
+test("round 3: first use where the dialog's value differs and the form's value is Physician Hiring's: no needless second dialog", async () => {
+  const W = "invented-ed-other-w4";
+  const passwords = all();
+  for (const k of ["voting:ed", "voting:ed-1", "voting:ed-19"]) passwords[k] = W;
+  const c = counting(passwords);
+  const ctx = { auth: c.auth, store: fresh(), guard: makeGuard(), mainValue: CUR.leadership };
+  const r = await firstUse(ctx, { ed: CUR.ed, guest: CUR.guest });
+  assert.equal(r.outcome, "refused");
+  const r2 = await firstUse(ctx, { ed: CUR.ed, guest: CUR.guest }, { overrides: { [r.keys[0]]: W }, proven: r.proven });
+  assert.equal(r2.outcome, "saved", JSON.stringify(r2.keys));
+  // no account got more than one wrong try
+  assert.ok(Object.values(c.wrong).every((n) => n <= 1), JSON.stringify(c.wrong));
+});
+
+test("round 3: the check after a change stops signing in once this device looks paused", async () => {
+  const { verify, makeGuard: mg, guarded: gd } = await import("../../core.js");
+  const auth = fakeAuth({ passwords: all() });
+  const inner = auth.open;
+  let sent = 0;
+  auth.open = async (a, pw) => { sent++; if (a.key === "voting:ed-1" || a.key === "voting:ed-2" || a.key === "voting:ed-3") throw Object.assign(new Error("t"), { code: "auth/too-many-requests" }); return inner(a, pw); };
+  const g = mg();
+  const bad = await verify(gd(auth, g), ["ed"], { ed: { value: CUR.ed } }, g);
+  assert.equal(bad.length, 20);   // ed@ took it; three paused, then the other seventeen not asked
+  assert.equal(sent, 4);   // ed@ plus the three that answered "paused"
+});

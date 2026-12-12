@@ -218,9 +218,11 @@ export async function applyChange(auth, roles, current, next, { overrides = {}, 
 // Step 4: sign in to every changed account with the new value.
 // -> [{ key, why }] for each account that didn't confirm it ("refused",
 // "throttled", "disabled" or "error": a network problem is not a mismatch)
-export async function verify(auth, roles, next) {
+export async function verify(auth, roles, next, guard = null) {
   const bad = [];
   for (const a of accountsFor(roles)) {
+    // this device looks paused: no more sign-ins (each may keep a pause going); Finish checks them
+    if (guard && guard.throttled) { bad.push({ key: a.key, why: "throttled", code: "auth/too-many-requests" }); continue; }
     let s = null;
     try { s = await auth.open(a, next[a.role].value); } catch (e) { bad.push({ key: a.key, why: whyOf(e), code: e && e.code }); } finally { if (s) await auth.close(s); }
   }
@@ -578,7 +580,7 @@ export async function runChange({ auth, session, guard, now = today, onProgress 
   const r = await applyChange(ad, [role], session.content.roles, next, { overrides: p0.from || {}, progress: p0, record });
   if (r.failedAt) return { ok: false, stage: "change", ...r };
   onProgress({ done: r.done, inProgress: null, verifying: true });
-  const bad = await verify(ad, [role], next);
+  const bad = await verify(ad, [role], next, guard);
   if (bad.length) {
     // not confirmed is not the same as wrong: Finish tries those with the new
     // value first. They stay in done (they may well have it: no Cancel now)
@@ -801,11 +803,12 @@ export async function firstUse({ auth, store, guard, mainValue, expectGen = 0 },
         // never resend a value this account already refused (only a value typed for it)
         if (v !== typedHere && guard && guard.refusedBefore(a.key, v)) continue;
         // the form's value refused by two accounts of this role in this tool (now
-        // or on an earlier press), and taken by none, is probably mistyped: not
-        // sent to the tool's other accounts (each wrong try counts toward
-        // Firebase pausing that account)
+        // or on an earlier press), and taken by no account of the role in any
+        // tool, is probably mistyped: not sent to the tool's other accounts (each
+        // wrong try counts toward Firebase pausing that account). Once any account
+        // took it, it is a value in use and every account is asked (one try each).
         if (v === form && v !== typedHere && !opened.has(tool) && noOf(a, form) >= 2
-          && !mine.some((b) => b.project === a.project && pr[b.key] === form)) { (cut[tool] = cut[tool] || []).push(a.key); continue; }
+          && !mine.some((b) => pr[b.key] === form)) { (cut[tool] = cut[tool] || []).push(a.key); continue; }
         const r = await tryOne(a, v);
         if (r === null) { took = true; break; }
         if (r !== "refused") return { stop: r };
@@ -1032,7 +1035,7 @@ export function failureText(error, key) {
   if (code === "signed-out" || code === "locked-out") return TEXT.signedOut;
   if (isDisabled(error)) return `${who} is switched off. Switch it on in the Firebase console (${consoleWhere(a)}), then press Finish.`;
   if (isPasswordRule(error)) return `${who} refused the new password because of its own password rules. Ask the person who looks after the ED tools.`;
-  if (isThrottle(error)) return a && !a.main ? `${pausedText([key]).replace(/ Wait, then try again\.$/, "")} Wait, then press Finish.` : TEXT.throttled;
+  if (isThrottle(error)) return a && !a.main ? pausedText([key], "Wait, then press Finish.") : TEXT.throttled;
   if (code === "refused") return `${who} doesn't accept the saved password or the new one. Someone may have changed it another way. Type the one in use.`;
   if (code === "not-first-value") return `${who} doesn't accept the new password any more. Someone may have changed it another way. Ask the person who looks after the ED tools.`;
   if (code === "mismatch") return `${who} didn't take the new password. Press Finish to try again.`;
