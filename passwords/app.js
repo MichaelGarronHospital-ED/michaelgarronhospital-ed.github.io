@@ -203,7 +203,7 @@ function render(lead = "") {
     <p class="pw-foot"><a href="./">All ED tools</a></p>`;
   for (const r of Object.keys(shown)) paintValue(r, true);
   if (Q && Q.stopped) pageMsg(C.TEXT.throttled, "warn");
-  else if (Q && Q.paused.length) pageMsg(C.pausedText(Q.paused), "warn");
+  else if (Q && Q.paused.some((k) => S.guard.isPaused(k))) pageMsg(C.pausedText(Q.paused.filter((k) => S.guard.isPaused(k)), C.PAUSED_BANNER_END), "warn");
   if (keep && keep.act) {
     const b = document.querySelector(`#app button[data-act="${keep.act}"][data-role="${keep.role}"]`);
     if (b && !b.disabled) b.focus();
@@ -352,6 +352,11 @@ async function runQuiet() {
     if (!document.querySelector("#flowWrap:not([hidden])")) render();
   }
   if (Q.stopped) for (const r of C.ROLES) Q.checked.add(r);
+  // a paused account was skipped: check again once its pause is over
+  if (Q.paused.length && !Q.stopped) {
+    const mine = Q;
+    setTimeout(() => { if (S && S.session && Q === mine && !document.querySelector("#flowWrap:not([hidden])")) runQuiet(); }, C.PAUSE_MS + 2000);
+  }
   $("app").dataset.quiet = "done";
   if (!document.querySelector("#flowWrap:not([hidden])")) render();
 }
@@ -360,6 +365,7 @@ function roleIsFine(r) {
   if (!Q) return;
   delete Q.stale[r]; delete diffFrom[r];
   Q.finishing = Q.finishing.filter((k) => !C.accountsFor([r]).some((a) => a.key === k));
+  Q.paused = Q.paused.filter((k) => !C.accountsFor([r]).some((a) => a.key === k));
   for (const a of C.accountsFor([r])) Q.status[a.key] = "ok";
 }
 

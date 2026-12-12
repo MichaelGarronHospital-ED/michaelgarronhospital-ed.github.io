@@ -16,20 +16,26 @@ function counting(passwords) {
 }
 const fresh = () => { const mem = memFirestore(); return makeStore(mem.fs, mem.db); };
 
-test("first use, a typo in the ED field: said on the form, two wrong sign-ins, no dialog per account", async () => {
+test("first use, a typo in the ED field: said on the form, four wrong sign-ins, no dialog per account", async () => {
   const c = counting(all());
   const ctx = { auth: c.auth, store: fresh(), guard: makeGuard(), mainValue: CUR.leadership };
   const r = await firstUse(ctx, { ed: TYPO, guest: CUR.guest });
   assert.equal(r.outcome, "form-wrong");
   assert.equal(r.role, "ed");
-  // two of Motion Voting's, one of Physician Hiring's: no account gets more than one
-  assert.equal(c.total(), 3, JSON.stringify(c.wrong));
+  // Motion Voting's first two and its last (asked once before calling it wrong),
+  // and Physician Hiring's: no account gets more than one
+  assert.equal(c.total(), 4, JSON.stringify(c.wrong));
+  assert.deepEqual(Object.keys(c.wrong).sort(), ["hiring:committee", "voting:ed", "voting:ed-1", "voting:ed-19"]);
   assert.ok(Object.values(c.wrong).every((n) => n === 1));
   assert.equal(formWrongText("ed"), "No tool accepts that ED password. Check it was typed right.");
+  // the same typo pressed again: said again, nothing more sent (review round 2)
+  const again = await firstUse(ctx, { ed: TYPO, guest: CUR.guest }, { proven: r.proven });
+  assert.equal(again.outcome, "form-wrong");
+  assert.equal(c.total(), 4, JSON.stringify(c.wrong));
   // typed right on the form: saved, with no more wrong sign-ins
   const r2 = await firstUse(ctx, { ed: CUR.ed, guest: CUR.guest }, { proven: r.proven });
   assert.equal(r2.outcome, "saved");
-  assert.equal(c.total(), 3);
+  assert.equal(c.total(), 4);
 });
 
 test("first use: the tools really differ and the form has Physician Hiring's value; one dialog answer covers all twenty", async () => {
@@ -41,12 +47,26 @@ test("first use: the tools really differ and the form has Physician Hiring's val
   assert.equal(r.outcome, "refused");
   assert.equal(r.keys.length, 20, "Motion Voting's twenty are not known yet");
   assert.ok(r.proven["hiring:committee"] === HX, "Physician Hiring was still tried with the form's value");
-  assert.ok(c.total() <= 2, JSON.stringify(c.wrong));
+  assert.ok(c.total() <= 3, JSON.stringify(c.wrong));
   // the dialog asks for the first one; its answer is tried on the other nineteen
   const r2 = await firstUse(ctx, { ed: HX, guest: CUR.guest }, { overrides: { [r.keys[0]]: CUR.ed }, proven: r.proven });
   assert.equal(r2.outcome, "saved");
   assert.equal(Object.keys(r2.differ.ed).length, 20);
-  assert.ok(c.total() <= 2, "a refused value was sent again");
+  assert.ok(c.total() <= 3, "a refused value was sent again");
+});
+
+test("first use after a change that stopped part way: the old value typed, most accounts take it; never 'form-wrong'", async () => {
+  // Review round 2: Physician Hiring, ed@ and ed-1 have the new value; ed-2 to ed-19 still the old one
+  const NEWV = "invented-ed-new-part-3";
+  const passwords = all();
+  for (const k of ["hiring:committee", "voting:ed", "voting:ed-1"]) passwords[k] = NEWV;
+  const c = counting(passwords);
+  const ctx = { auth: c.auth, store: fresh(), guard: makeGuard(), mainValue: CUR.leadership };
+  const r = await firstUse(ctx, { ed: CUR.ed, guest: CUR.guest });
+  assert.equal(r.outcome, "refused");
+  assert.deepEqual(r.keys, ["voting:ed", "voting:ed-1", "hiring:committee"]);
+  for (let k = 2; k <= 19; k++) assert.equal(r.proven[`voting:ed-${k}`], CUR.ed);
+  assert.equal(c.total(), 3);
 });
 
 test("first use: one of the twenty differs; the dialog is about that one only", async () => {
@@ -91,13 +111,27 @@ test("one paused account: named, skipped for 5 minutes, the rest checked; two in
   const q2 = await quietCheck({ auth: s.auth, session: s.session, guard });
   assert.deepEqual(q2.paused, []);
   assert.ok(q2.results.every((x) => x.ok));
-  // two paused in a row: probably this device or network; every check stops
-  const g2 = makeGuard({ now: () => t });
+  // two neighbouring Motion Voting accounts paused (voters' wrong passwords): not this device
   const inner = s.auth.open;
-  s.auth.open = async (a, pw) => { if (a.key === "voting:ed-1" || a.key === "voting:ed-2") throw Object.assign(new Error("t"), { code: "auth/too-many-requests" }); return inner(a, pw); };
+  let pausedNow = [];
+  s.auth.open = async (a, pw) => { if (pausedNow.includes(a.key)) throw Object.assign(new Error("t"), { code: "auth/too-many-requests" }); return inner(a, pw); };
+  pausedNow = ["voting:ed-1", "voting:ed-2"];
+  const g1 = makeGuard({ now: () => t });
+  const q5 = await quietCheck({ auth: s.auth, session: s.session, guard: g1 });
+  assert.equal(q5.stopped, null);
+  assert.deepEqual(q5.paused, ["voting:ed-1", "voting:ed-2"]);
+  // the same account paused twice is still one (review round 2)
+  g1.notePaused("voting:ed-2"); g1.notePaused("voting:ed-2");
+  assert.equal(g1.throttled, false);
+  // three in a row, or two in a row in two tools: probably this device or network; every check stops
+  pausedNow = ["voting:ed-19", "hiring:committee"];
+  const g2 = makeGuard({ now: () => t });
   const q3 = await quietCheck({ auth: s.auth, session: s.session, guard: g2 });
   assert.equal(q3.stopped, "throttled");
   assert.ok(g2.throttled);
+  pausedNow = ["voting:ed-1", "voting:ed-2", "voting:ed-3"];
+  const g3 = makeGuard({ now: () => t });
+  assert.equal((await quietCheck({ auth: s.auth, session: s.session, guard: g3 })).stopped, "throttled");
   assert.equal(checkFailText("throttled", "admin:leadership"), TEXT.throttled);
   t += 15 * 60000 + 1;
   assert.equal(g2.throttled, false, "the stop lifts after 15 minutes");

@@ -252,24 +252,36 @@ export function halfDoneText(roles, done) {
 // in use; and which accounts Firebase paused ("too many requests").
 // Firebase pauses ONE account after wrong passwords: tested 2026-12-12, the
 // other accounts still signed in from the same Mac, and the pause lifted within
-// about 4 minutes. So one paused account is skipped for 5 minutes and the rest
-// go on; two paused in a row look like this device or network, and stop every
-// background check for 15 minutes (throttled).
+// about 4 minutes. So one paused account is skipped for 5 minutes (on every
+// path: a try while paused may keep it paused) and the rest go on. Paused
+// accounts in a row, with no other answer between, look like this device or
+// network when they are in two tools (separate Firebase projects) or are three
+// different accounts: then every background check stops for 15 minutes
+// (throttled). Voters' wrong passwords can pause two neighbouring Motion Voting
+// accounts; that alone is not this device (review round 2).
 export const PAUSE_MS = 5 * 60000, STOP_MS = 15 * 60000;
 export function makeGuard({ now = () => Date.now() } = {}) {
   const refused = new Map();   // account key -> Set of refused values (memory only)
   const paused = new Map();    // account key -> until (ms)
-  let inRow = 0, stopUntil = 0;
+  const row = new Map();       // account key -> when paused, since the last other answer
+  let stopUntil = 0;
   return {
     get throttled() { return now() < stopUntil; },
     isPaused: (key) => (paused.get(key) || 0) > now(),
-    notePaused(key) { paused.set(key, now() + PAUSE_MS); inRow += 1; if (inRow >= 2) stopUntil = now() + STOP_MS; },
-    answered: () => { inRow = 0; },
+    notePaused(key) {
+      const t = now();
+      paused.set(key, t + PAUSE_MS);
+      row.set(key, t);
+      for (const [k, at] of row) if (t - at >= PAUSE_MS) row.delete(k);
+      const tools = new Set([...row.keys()].map((k) => k.split(":")[0]));
+      if (tools.size >= 2 || row.size >= 3) stopUntil = t + STOP_MS;
+    },
+    answered: () => { row.clear(); },
     refusedBefore: (key, v) => !!(refused.get(key) && refused.get(key).has(v)),
     noteRefused: (key, v) => { if (!refused.has(key)) refused.set(key, new Set()); refused.get(key).add(v); },
     accepted: (key, v) => { if (refused.has(key)) refused.get(key).delete(v); },
     forget: (key) => { refused.delete(key); },
-    clear() { refused.clear(); paused.clear(); inRow = 0; stopUntil = 0; },
+    clear() { refused.clear(); paused.clear(); row.clear(); stopUntil = 0; },
   };
 }
 
@@ -281,9 +293,9 @@ export function guarded(auth, guard, { skipKnown = false } = {}) {
   return {
     async open(a, pw) {
       if (skipKnown && guard.refusedBefore(a.key, pw)) throw refusal({ known: true });
-      // paused a moment ago: not asked again until the pause is over (each try
-      // while paused may keep it paused)
-      if (skipKnown && guard.isPaused(a.key)) throw fail("auth/too-many-requests", "paused", { known: true });
+      // paused a moment ago: not asked again until the pause is over, on any
+      // path (each try while paused may keep it paused)
+      if (guard.isPaused(a.key)) throw fail("auth/too-many-requests", "paused", { known: true });
       try { const inner = await auth.open(a, pw); guard.accepted(a.key, pw); guard.answered(); return { inner, key: a.key }; }
       catch (e) {
         if (isRefusal(e)) { guard.noteRefused(a.key, pw); guard.answered(); }
@@ -578,7 +590,7 @@ export async function runChange({ auth, session, guard, now = today, onProgress 
       await session.write((x) => { x.pending = { ...x.pending, done: doneNow, inProgress: null, unsure: keys }; return x; });
     } catch (e) { error = e; }
     const why = bad.find((b) => b.why !== "refused") || bad[0];
-    return { ok: false, stage: "verify", failedAt: keys[0], done: doneNow, bad,
+    return { ok: false, stage: "verify", failedAt: why.key, done: doneNow, bad,
       error: error || Object.assign(new Error("verify"), { code: why.why === "refused" ? "mismatch" : why.code || why.why }) };
   }
   try {
@@ -755,37 +767,68 @@ export async function firstUse({ auth, store, guard, mainValue, expectGen = 0 },
   const errs = validateCurrent(ROLES, current);
   if (errs.length) return { outcome: "invalid", errors: errs, proven };
   const ad = guarded(auth, guard);
-  const pr = { ...proven }, refused = [];
-  const formNo = {};   // "role project" -> accounts that refused the form's value in this call
-  for (const a of ACCOUNTS) {
-    if (a.key in pr) continue;
-    if (a.main) { pr[a.key] = mainValue; continue; }
-    const mine = accountsFor([a.role]), form = current[a.role], typedHere = overrides[a.key];
-    // what a person typed for this account, then a value another account of
-    // its role already took (the dialog's answer for one ED account is tried on
-    // the other refused ones: review 2026-12-12, a typo once meant 21 prompts),
-    // then the form's value
-    const tries = [...new Set([typedHere, ...mine.filter((b) => b.key in pr).map((b) => pr[b.key]), form].filter(Boolean))];
-    const tool = `${a.role} ${a.project}`;
-    let took = false;
-    for (const v of tries) {
-      // never resend a value this account already refused (only a value typed for it)
-      if (v !== typedHere && guard && guard.refusedBefore(a.key, v)) continue;
-      // the form's value refused by two accounts of this role in this tool,
-      // and taken by none, is probably mistyped: not sent to the tool's other
-      // accounts (each wrong try counts toward Firebase pausing that account)
-      if (v === form && v !== typedHere && (formNo[tool] || 0) >= 2
-        && !mine.some((b) => b.project === a.project && pr[b.key] === form)) continue;
-      let s = null;
-      try { s = await ad.open(a, v); pr[a.key] = v; took = true; break; }
-      catch (e) {
-        const why = whyOf(e);
-        if (why !== "refused") return { outcome: why === "rules" ? "error" : why, key: a.key, proven: pr };
-        if (v === form) formNo[tool] = (formNo[tool] || 0) + 1;
-      } finally { if (s) await ad.close(s); }
+  const pr = { ...proven };
+  const toolOf = (a) => `${a.role} ${a.project}`;
+  const formNo = {};          // tool -> accounts that refused the form's value in this call
+  const opened = new Set();   // tools whose cut-off accounts are tried after all
+  let cut = {};               // tool -> accounts not sent the form's value (the cap)
+  // accounts of a's tool that refused the form's value, in this call or before (the guard)
+  const noOf = (a, form) => Math.max(formNo[toolOf(a)] || 0,
+    guard ? accountsFor([a.role]).filter((b) => b.project === a.project && guard.refusedBefore(b.key, form)).length : 0);
+  const tryOne = async (a, v) => {
+    let s = null;
+    try { s = await ad.open(a, v); pr[a.key] = v; return null; }
+    catch (e) {
+      const why = whyOf(e);
+      if (why !== "refused") return { outcome: why === "rules" ? "error" : why, key: a.key, proven: pr };
+      if (v === current[a.role]) formNo[toolOf(a)] = (formNo[toolOf(a)] || 0) + 1;
+      return "refused";
+    } finally { if (s) await ad.close(s); }
+  };
+  const sweep = async () => {
+    const refused = []; cut = {};
+    for (const a of ACCOUNTS) {
+      if (a.key in pr) continue;
+      if (a.main) { pr[a.key] = mainValue; continue; }
+      const mine = accountsFor([a.role]), form = current[a.role], typedHere = overrides[a.key], tool = toolOf(a);
+      // what a person typed for this account, then a value another account of
+      // its role already took (the dialog's answer for one ED account is tried on
+      // the other refused ones: review 2026-12-12, a typo once meant 21 prompts),
+      // then the form's value
+      const tries = [...new Set([typedHere, ...mine.filter((b) => b.key in pr).map((b) => pr[b.key]), form].filter(Boolean))];
+      let took = false;
+      for (const v of tries) {
+        // never resend a value this account already refused (only a value typed for it)
+        if (v !== typedHere && guard && guard.refusedBefore(a.key, v)) continue;
+        // the form's value refused by two accounts of this role in this tool (now
+        // or on an earlier press), and taken by none, is probably mistyped: not
+        // sent to the tool's other accounts (each wrong try counts toward
+        // Firebase pausing that account)
+        if (v === form && v !== typedHere && !opened.has(tool) && noOf(a, form) >= 2
+          && !mine.some((b) => b.project === a.project && pr[b.key] === form)) { (cut[tool] = cut[tool] || []).push(a.key); continue; }
+        const r = await tryOne(a, v);
+        if (r === null) { took = true; break; }
+        if (r !== "refused") return { stop: r };
+      }
+      if (!took) refused.push(a.key);
     }
-    if (!took) refused.push(a.key);
+    return { refused };
+  };
+  let res = await sweep();
+  if (res.stop) return res.stop;
+  // Before calling the form's value wrong, ask the LAST account of a cut-off tool
+  // once: a password change that stopped part way leaves the first accounts on
+  // the new value and the rest on the old one (review round 2).
+  let again = false;
+  for (const [tool, keys] of Object.entries(cut)) {
+    const [role, project] = tool.split(" ");
+    const last = accountsFor([role]).filter((b) => b.project === project).pop();
+    if (!keys.includes(last.key)) continue;
+    const r = await tryOne(last, current[role]);
+    if (r === null) { opened.add(tool); again = true; } else if (r !== "refused") return r;
   }
+  if (again) { res = await sweep(); if (res.stop) return res.stop; }
+  const refused = res.refused;
   // no account of a role takes the form's value and none was typed for one:
   // the form's field is wrong (said on the form, not one dialog per account)
   for (const r of ["ed", "guest"]) {
@@ -908,11 +951,13 @@ const several = (a) => !!a && ACCOUNTS.filter((b) => b.project === a.project && 
 const consoleWhere = (a) => `project ${PROJECT_ID[a ? a.project : "admin"]}, Authentication, Users${several(a) ? `, ${a.email}` : ""}`;
 // one or more accounts Firebase paused after wrong passwords (per account, not
 // the device: see makeGuard)
-export function pausedText(keys) {
+// end: what to do (the page's banner: it checks again by itself)
+export function pausedText(keys, end = "Wait, then try again.") {
   const names = keys.map((k) => accountName(k));
   const one = names.length === 1;
-  return `${list(names)} ${one ? "is" : "are"} paused by Firebase after too many wrong passwords. This lifts by itself within about 5 minutes. Wait, then try again.`;
+  return `${list(names)} ${one ? "is" : "are"} paused by Firebase after too many wrong passwords. This lifts by itself within about 5 minutes. ${end}`;
 }
+export const PAUSED_BANNER_END = "This page checks again then.";
 
 export const TEXT = Object.freeze({
   intro: "Change a password here and it changes in every tool.",
