@@ -106,8 +106,8 @@ test("L-M1: after a check that couldn't confirm an account, a fresh device offer
 test("m1: Check first also proves the Physician Hiring account of each other role", async () => {
   const auth = fakeAuth({ passwords: all() });
   const r = await preflight(auth, ["ed"], CUR);
-  // the twenty Motion Voting ED accounts (voting:ed, voting:ed-1 to 19), then Physician Hiring's
-  const votingEd = ["voting:ed", ...Array.from({ length: 19 }, (_, i) => `voting:ed-${i + 1}`)];
+  // the forty Motion Voting ED accounts (voting:ed, voting:ed-1 to 39), then Physician Hiring's
+  const votingEd = ["voting:ed", ...Array.from({ length: 39 }, (_, i) => `voting:ed-${i + 1}`)];
   assert.deepEqual(r.results.map((x) => x.key), [...votingEd, "hiring:committee", "hiring:admin", "hiring:applicant"]);
   const bad = await preflight(fakeAuth({ passwords: all() }), ["ed"], { ...CUR, guest: "invented-not-guest-11" });
   assert.equal(bad.ok, false);

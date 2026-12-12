@@ -206,9 +206,9 @@ only for the new password twice: the page signs in to each account with the save
 value seconds before changing it, in a fixed order, so Physician Hiring, Motion Voting and
 the Patient Hub statistics page always end up with the same three passwords.
 
-The ED password opens twenty Motion Voting accounts (`ed@` and `ed-1@` to `ed-19@`, since
-voting-17, so one phone's wrong passwords pause only one of them). The page sets and checks
-all twenty; a message about one of them names it ("Motion Voting's ED account 3"). If one is
+The ED password opens forty Motion Voting accounts (`ed@` and `ed-1@` to `ed-39@`; twenty
+since voting-17, forty since voting-20, so one phone's wrong passwords pause only one of
+them). The page sets and checks all forty; a message about one of them names it ("Motion Voting's ED account 3"). If one is
 missing, the workspace script `add-ed-accounts.py --apply` makes or repairs it.
 
 - **Keep the page open until it says Done.** A computer warns before closing the page
@@ -284,7 +284,7 @@ missing, the workspace script `add-ed-accounts.py --apply` makes or repairs it.
 | `passwords/vault.js` | The encryption. |
 | `passwords/store.js` | Reads the vault once, writes it in a way that notices another device's change. Also names the Firebase version the page loads (`SDK_BASE`, 12.19.0); the content policy in `passwords.html` names the same one. |
 | `passwords/util.js`, `passwords/styles.css` | Helpers and layout (only the shared `--ed-*` look). |
-| `passwords/config.js` | Public web configs and the twenty-five accounts (emails and uids). No password. |
+| `passwords/config.js` | Public web configs and the forty-five accounts (emails and uids). No password. |
 | `passwords/vault-cli.mjs` | For the maintainer's `set-passwords.py`: seals and checks the vault from a terminal. |
 | `passwords/firestore.rules`, `firebase.json`, `.firebaserc` | The vault rules and the emulator settings. |
 | `passwords/tests/` | Tests only (dev-only tools). GitHub Pages publishes this folder too, as it publishes every file in this public repo; nothing in it is secret. |

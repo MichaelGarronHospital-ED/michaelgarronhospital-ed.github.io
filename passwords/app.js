@@ -9,10 +9,10 @@
 //  minutes without use (no change running) or 5 minutes in the background
 //  drops it all and shows the gate again.
 // ============================================================================
-import { CONFIGS, ADMIN_FIREBASE } from "./config.js?v=9";
-import * as C from "./core.js?v=9";
-import { makeStore, firestoreLite, SDK_BASE } from "./store.js?v=9";
-import { escapeHtml as h, ss, ls, flowDialog, isTouch, announce, enterMovesOn } from "./util.js?v=9";
+import { CONFIGS, ADMIN_FIREBASE } from "./config.js?v=10";
+import * as C from "./core.js?v=10";
+import { makeStore, firestoreLite, SDK_BASE } from "./store.js?v=10";
+import { escapeHtml as h, ss, ls, flowDialog, isTouch, announce, enterMovesOn } from "./util.js?v=10";
 
 // The test build points every app at the local emulators by replacing the
 // next line (passwords/tests/make-site.mjs). Live it is always null.
@@ -42,7 +42,7 @@ const OUT_KEY = "ed_pw_out";
 const OUT_TEXT = { idle: C.TEXT.idleOut, hidden: C.TEXT.hiddenOut, "signed-out": C.TEXT.signedOut, logout: C.TEXT.loggedOut };
 const iso = () => new Date().toISOString();
 const toolOf = (key) => C.TOOL_OF[C.ACCOUNTS.find((a) => a.key === key).project];
-// "Motion Voting", or "Motion Voting (ED account 3)" for one of the nineteen more voting ED accounts
+// "Motion Voting", or "Motion Voting (ED account 3)" for one of the thirty-nine more voting ED accounts
 const usedBy = (key) => { const a = C.ACCOUNTS.find((x) => x.key === key); return `${capital(toolOf(key))}${a.n ? ` (${C.ROLE_WORD[a.role]} account ${a.n})` : ""}`; };
 const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
@@ -462,7 +462,7 @@ async function runFlow(ctl, r, start, again = {}) {
   const state = Object.fromEntries(accts.map((a) => [a.key, "wait"]));
   const p0 = S.session.content.pending;
   if (p0) for (const k of p0.done || []) state[k] = "done";
-  // one row per tool: Motion Voting's twenty ED accounts are one row with a count, so the
+  // one row per tool: Motion Voting's forty ED accounts are one row with a count, so the
   // list stays short on a phone (voting-17)
   const groups = [];
   for (const a of accts) {

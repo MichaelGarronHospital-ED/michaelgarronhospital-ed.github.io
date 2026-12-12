@@ -14,8 +14,8 @@ import {
 import { makeStore } from "../../store.js";
 import { CUR, NEXT, all, fakeAuth, memFirestore } from "./fakes.mjs";
 
-// Motion Voting's ED password opens twenty accounts (voting-17): voting:ed and voting:ed-1 to 19.
-const POOL = Array.from({ length: 19 }, (_, i) => `voting:ed-${i + 1}`);
+// Motion Voting's ED password opens forty accounts (voting-17, voting-20): voting:ed and voting:ed-1 to 39.
+const POOL = Array.from({ length: 39 }, (_, i) => `voting:ed-${i + 1}`);
 const VOTING_ED = ["voting:ed", ...POOL];
 const ORDER = {
   leadership: ["admin:leadership", "voting:leadership", "hiring:admin"],
@@ -158,10 +158,10 @@ test("a change that fails half way is reported plainly and finished on another d
   assert.equal(d.session.content.pending, null);
 });
 
-// one write to start, two per account (before and after it), one to finish: ED has 11 accounts
-test("writes per change: ED 44, Guest 4, Leadership 8 (reads 1 each)", async () => {
+// one write to start, two per account (before and after it), one to finish: ED has 41 accounts
+test("writes per change: ED 84, Guest 4, Leadership 8 (reads 1 each)", async () => {
   const s = await seeded();
-  for (const [role, n] of [["ed", 44], ["guest", 4], ["leadership", 8]]) {
+  for (const [role, n] of [["ed", 84], ["guest", 4], ["leadership", 8]]) {
     const before = s.mem.writes;
     assert.equal((await changePassword(ctxOf(s), role, NEXT[role])).ok, true);
     assert.equal(s.mem.writes - before, n, role);
@@ -429,7 +429,7 @@ test("Leadership stopped after the own account changed, before its write: NEW op
 test("the quiet check: all fine; a stale account; skipped once refused; one paused account is skipped, the rest go on", async () => {
   const s = await seeded();
   const q = await quietCheck(ctxOf(s));
-  assert.equal(q.results.length, 25);
+  assert.equal(q.results.length, 45);
   assert.ok(q.results.every((x) => x.ok));
   s.passwords["voting:ed"] = "invented-console-value-14";
   const q2 = await quietCheck(ctxOf(s));
@@ -444,7 +444,7 @@ test("the quiet check: all fine; a stale account; skipped once refused; one paus
   // Firebase pauses one account, not the device (tested 2026-12-12)
   assert.equal(q4.stopped, null);
   assert.deepEqual(q4.paused, ["hiring:admin"]);
-  assert.equal(q4.results.length, 25);
+  assert.equal(q4.results.length, 45);
 });
 
 test("the quiet check during a pending change never reports stale for that role (finishing order)", async () => {
@@ -466,7 +466,7 @@ test("the quiet check during a pending change never reports stale for that role 
 });
 
 // ---------------------------------------------------------------- stale flow (B.5.5)
-test("stale: typed wrong; all twenty-one ED accounts changed to the same value (one write); typed equal to another role (not saved)", async () => {
+test("stale: typed wrong; all forty-one ED accounts changed to the same value (one write); typed equal to another role (not saved)", async () => {
   const s = await seeded();
   // as the break-glass script does: every Motion Voting ED account and Physician Hiring's
   for (const k of ORDER.ed) s.passwords[k] = "invented-break-glass-16";
@@ -506,7 +506,7 @@ test("stale: the role's accounts now differ, Change opens at once with from; Sav
   const d = await checkTyped(ctxOf(s), "ed", "voting:ed", "invented-console-value-18", { status });
   assert.equal(d.outcome, "differ");
   assert.deepEqual(d.from, { "voting:ed": "invented-console-value-18" });
-  // only one of Motion Voting's own twenty differs
+  // only one of Motion Voting's own forty differs
   assert.equal(differText("ed", d.from), "Not all of Motion Voting's ED accounts have the same password. Set one new ED password for every tool now.");
   // the new value may not be the typed one
   assert.ok(validateChange(s.session.content, "ed", "invented-console-value-18", "invented-console-value-18", d.from).length);
@@ -635,9 +635,9 @@ test("helpers keep their sign-in in memory only, closed at once; the page's own 
   const ad = makeFirebaseAdapter(sdk, { mainAuth: { currentUser: { email: MAIN_TEST.email, uid: MAIN_TEST.uid } }, configs: { hiring: {}, voting: {}, admin: {} } });
   await ad.close(await ad.open(MAIN_TEST, "x"));
   for (const a of ACCOUNTS.slice(1)) await ad.close(await ad.open(a, "x"));
-  // the 24 helper accounts (5 tool accounts and the 19 more Motion Voting ED ones), each in memory only
-  assert.deepEqual(sdk.asked.filter((x) => x !== "signOut" && x !== "deleteApp"), ["reauth:" + MAIN_TEST.email, ...Array(24).fill("NONE")]);
-  assert.equal(sdk.asked.filter((x) => x === "deleteApp").length, 24);
+  // the 44 helper accounts (5 tool accounts and the 39 more Motion Voting ED ones), each in memory only
+  assert.deepEqual(sdk.asked.filter((x) => x !== "signOut" && x !== "deleteApp"), ["reauth:" + MAIN_TEST.email, ...Array(44).fill("NONE")]);
+  assert.equal(sdk.asked.filter((x) => x === "deleteApp").length, 44);
 });
 
 test("a helper sign-in that lands on another uid is a refusal, and its app is closed", async () => {
@@ -752,19 +752,19 @@ test("a 6 to 9 character new password is allowed (Alvin 2026-10-18: no 10-charac
   assert.ok(validateNew(["guest"], CUR, { guest: { value: "five5", repeat: "five5" } }).some((e) => e.includes("at least 6")));
 });
 
-// Twenty voting ED accounts (voting-17): a stop among them names the exact account
-test("a change that stops inside the twenty voting ED accounts says how far it got", () => {
+// Forty voting ED accounts (voting-17, voting-20): a stop among them names the exact account
+test("a change that stops inside the forty voting ED accounts says how far it got", () => {
   assert.deepEqual(halfDoneText(["ed"], ["voting:ed", "voting:ed-1", "voting:ed-2"]),
-    ["The ED password is new in 3 of Motion Voting's 20 ED accounts but still old in the rest and Physician Hiring."]);
+    ["The ED password is new in 3 of Motion Voting's 40 ED accounts but still old in the rest and Physician Hiring."]);
   assert.deepEqual(halfDoneText(["ed"], VOTING_ED), ["The ED password is new in Motion Voting but still old in Physician Hiring."]);
   assert.deepEqual(halfDoneText(["ed"], [...VOTING_ED, "hiring:committee"]), []);
   assert.deepEqual(halfDoneText(["ed"], []), []);
 });
-test("messages about one of the twenty voting ED accounts name which one", () => {
+test("messages about one of the forty voting ED accounts name which one", () => {
   assert.equal(accountName("voting:ed-3"), "Motion Voting's ED account 3");
   assert.equal(accountName("voting:ed"), "Motion Voting's ED account");
   assert.equal(staleText("voting:ed-3"), "Motion Voting's ED account 3 doesn't accept the saved ED password. Someone may have changed it another way.");
   assert.equal(failureText({ code: "auth/user-disabled" }, "voting:ed-3"),
     "Motion Voting's ED account 3 is switched off. Switch it on in the Firebase console (project ed-motion-voting-99b96, Authentication, Users, ed-3@mgh-ed-voting.invalid), then press Finish.");
-  assert.match(failureText({ code: "refused" }, "voting:ed-19"), /^Motion Voting's ED account 19 doesn't accept/);
+  assert.match(failureText({ code: "refused" }, "voting:ed-39"), /^Motion Voting's ED account 39 doesn't accept/);
 });
