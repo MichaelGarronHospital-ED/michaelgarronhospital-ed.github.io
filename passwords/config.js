@@ -47,8 +47,8 @@ export const VOTING_FIREBASE = {
 
 export const CONFIGS = { admin: ADMIN_FIREBASE, hiring: HIRING_FIREBASE, voting: VOTING_FIREBASE };
 
-// The twenty-five accounts (Motion Voting has twenty ED accounts since
-// voting-17), in the order a change goes through them (design B.5.1).
+// The forty-five accounts (Motion Voting has forty ED accounts: twenty since
+// voting-17, forty since voting-20), in the order a change goes through them (design B.5.1).
 // The page's own account (admin:leadership) is FIRST; Patient Hub statistics
 // check the Admin password against it (since 2026-10-18). Never delete it.
 export const ACCOUNTS = [
@@ -75,6 +75,26 @@ export const ACCOUNTS = [
   { key: "voting:ed-17", project: "voting", role: "ed", n: 17, email: "ed-17@mgh-ed-voting.invalid", uid: "ed-pool-17" },
   { key: "voting:ed-18", project: "voting", role: "ed", n: 18, email: "ed-18@mgh-ed-voting.invalid", uid: "ed-pool-18" },
   { key: "voting:ed-19", project: "voting", role: "ed", n: 19, email: "ed-19@mgh-ed-voting.invalid", uid: "ed-pool-19" },
+  { key: "voting:ed-20", project: "voting", role: "ed", n: 20, email: "ed-20@mgh-ed-voting.invalid", uid: "ed-pool-20" },
+  { key: "voting:ed-21", project: "voting", role: "ed", n: 21, email: "ed-21@mgh-ed-voting.invalid", uid: "ed-pool-21" },
+  { key: "voting:ed-22", project: "voting", role: "ed", n: 22, email: "ed-22@mgh-ed-voting.invalid", uid: "ed-pool-22" },
+  { key: "voting:ed-23", project: "voting", role: "ed", n: 23, email: "ed-23@mgh-ed-voting.invalid", uid: "ed-pool-23" },
+  { key: "voting:ed-24", project: "voting", role: "ed", n: 24, email: "ed-24@mgh-ed-voting.invalid", uid: "ed-pool-24" },
+  { key: "voting:ed-25", project: "voting", role: "ed", n: 25, email: "ed-25@mgh-ed-voting.invalid", uid: "ed-pool-25" },
+  { key: "voting:ed-26", project: "voting", role: "ed", n: 26, email: "ed-26@mgh-ed-voting.invalid", uid: "ed-pool-26" },
+  { key: "voting:ed-27", project: "voting", role: "ed", n: 27, email: "ed-27@mgh-ed-voting.invalid", uid: "ed-pool-27" },
+  { key: "voting:ed-28", project: "voting", role: "ed", n: 28, email: "ed-28@mgh-ed-voting.invalid", uid: "ed-pool-28" },
+  { key: "voting:ed-29", project: "voting", role: "ed", n: 29, email: "ed-29@mgh-ed-voting.invalid", uid: "ed-pool-29" },
+  { key: "voting:ed-30", project: "voting", role: "ed", n: 30, email: "ed-30@mgh-ed-voting.invalid", uid: "ed-pool-30" },
+  { key: "voting:ed-31", project: "voting", role: "ed", n: 31, email: "ed-31@mgh-ed-voting.invalid", uid: "ed-pool-31" },
+  { key: "voting:ed-32", project: "voting", role: "ed", n: 32, email: "ed-32@mgh-ed-voting.invalid", uid: "ed-pool-32" },
+  { key: "voting:ed-33", project: "voting", role: "ed", n: 33, email: "ed-33@mgh-ed-voting.invalid", uid: "ed-pool-33" },
+  { key: "voting:ed-34", project: "voting", role: "ed", n: 34, email: "ed-34@mgh-ed-voting.invalid", uid: "ed-pool-34" },
+  { key: "voting:ed-35", project: "voting", role: "ed", n: 35, email: "ed-35@mgh-ed-voting.invalid", uid: "ed-pool-35" },
+  { key: "voting:ed-36", project: "voting", role: "ed", n: 36, email: "ed-36@mgh-ed-voting.invalid", uid: "ed-pool-36" },
+  { key: "voting:ed-37", project: "voting", role: "ed", n: 37, email: "ed-37@mgh-ed-voting.invalid", uid: "ed-pool-37" },
+  { key: "voting:ed-38", project: "voting", role: "ed", n: 38, email: "ed-38@mgh-ed-voting.invalid", uid: "ed-pool-38" },
+  { key: "voting:ed-39", project: "voting", role: "ed", n: 39, email: "ed-39@mgh-ed-voting.invalid", uid: "ed-pool-39" },
   { key: "hiring:committee", project: "hiring", role: "ed", email: "committee@mgh-ed-hiring.invalid", uid: "36FXvbR8ExgU7p4cmwuCNfkgFgD2" },
   { key: "hiring:applicant", project: "hiring", role: "guest", email: "applicant@mgh-ed-hiring.invalid", uid: "jvmQYhgYlRMf3f2J3uw8XXos8yD3" },
 ];

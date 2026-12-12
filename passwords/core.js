@@ -38,8 +38,8 @@
 //  `store` is store.js (read, write); the tests pass a fake.
 // ============================================================================
 
-import { ACCOUNTS as CONFIG_ACCOUNTS, ADMIN_FIREBASE, CONFIGS } from "./config.js?v=9";
-import { makeLock, seal, openVault, openWithLocks, withoutNext } from "./vault.js?v=9";
+import { ACCOUNTS as CONFIG_ACCOUNTS, ADMIN_FIREBASE, CONFIGS } from "./config.js?v=10";
+import { makeLock, seal, openVault, openWithLocks, withoutNext } from "./vault.js?v=10";
 
 export const ROLES = Object.freeze(["leadership", "ed", "guest"]);
 export const ROLE_WORD = Object.freeze({ leadership: "Admin", ed: "ED", guest: "Guest" });
@@ -245,7 +245,7 @@ export function halfDoneText(roles, done) {
       else if (k === 0) oldIn.push(TOOL_OF[p]);
       else part.push(`${k} of ${TOOL_OF[p]}'s ${mine.length} ${w} accounts`);
     }
-    // "new in 3 of Motion Voting's 20 ED accounts but still old in the rest and Physician Hiring"
+    // "new in 3 of Motion Voting's 40 ED accounts but still old in the rest and Physician Hiring"
     const isNew = [...newIn, ...part], isOld = [...(part.length ? ["the rest"] : []), ...oldIn];
     if (isNew.length && isOld.length) lines.push(`The ${w} password is new in ${list(isNew)} but still old in ${list(isOld)}.`);
   }
@@ -958,7 +958,7 @@ export const gateWrongText = (paused) => "Incorrect password. This page needs th
 const shortDay = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""; };
 export const longDay = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : ""; };
 const toolTitle = (a) => TOOL_TITLE[a.project];
-// "Motion Voting's ED account", or "Motion Voting's ED account 3" for one of the nineteen more
+// "Motion Voting's ED account", or "Motion Voting's ED account 3" for one of the thirty-nine more
 export function accountName(key) {
   const a = byKey(key);
   return `${toolTitle(a)}'s ${ROLE_WORD[a.role]} account${a.n ? ` ${a.n}` : ""}`;
@@ -1026,7 +1026,7 @@ export function sameAsText(role, other) {
 }
 export function differText(role, from = {}) {
   const accts = accountsFor([role]), w = ROLE_WORD[role];
-  // only one tool's own accounts disagree (say, one of Motion Voting's twenty)
+  // only one tool's own accounts disagree (say, one of Motion Voting's forty)
   const oddP = [...new Set(accts.filter((a) => a.key in from).map((a) => a.project))];
   if (oddP.length === 1 && accts.some((a) => a.project === oddP[0] && !(a.key in from)))
     return `Not all of ${TOOL_OF[oddP[0]]}'s ${w} accounts have the same password. Set one new ${w} password for every tool now.`;

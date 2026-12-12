@@ -1,4 +1,4 @@
-// Review 2026-12-12 (twenty Motion Voting ED accounts): a typo on the first-use
+// Review 2026-12-12 (twenty Motion Voting ED accounts; forty since voting-20): a typo on the first-use
 // form, and one account paused by Firebase. Every value is invented.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -25,7 +25,7 @@ test("first use, a typo in the ED field: said on the form, four wrong sign-ins, 
   // Motion Voting's first two and its last (asked once before calling it wrong),
   // and Physician Hiring's: no account gets more than one
   assert.equal(c.total(), 4, JSON.stringify(c.wrong));
-  assert.deepEqual(Object.keys(c.wrong).sort(), ["hiring:committee", "voting:ed", "voting:ed-1", "voting:ed-19"]);
+  assert.deepEqual(Object.keys(c.wrong).sort(), ["hiring:committee", "voting:ed", "voting:ed-1", "voting:ed-39"]);
   assert.ok(Object.values(c.wrong).every((n) => n === 1));
   assert.equal(formWrongText("ed"), "No tool accepts that ED password. Check it was typed right.");
   // the same typo pressed again: said again, nothing more sent (review round 2)
@@ -38,25 +38,25 @@ test("first use, a typo in the ED field: said on the form, four wrong sign-ins, 
   assert.equal(c.total(), 4);
 });
 
-test("first use: the tools really differ and the form has Physician Hiring's value; one dialog answer covers all twenty", async () => {
+test("first use: the tools really differ and the form has Physician Hiring's value; one dialog answer covers all forty", async () => {
   const HX = "invented-hiring-ed-x7";
   const passwords = all(); passwords["hiring:committee"] = HX;
   const c = counting(passwords);
   const ctx = { auth: c.auth, store: fresh(), guard: makeGuard(), mainValue: CUR.leadership };
   const r = await firstUse(ctx, { ed: HX, guest: CUR.guest });
   assert.equal(r.outcome, "refused");
-  assert.equal(r.keys.length, 20, "Motion Voting's twenty are not known yet");
+  assert.equal(r.keys.length, 40, "Motion Voting's forty are not known yet");
   assert.ok(r.proven["hiring:committee"] === HX, "Physician Hiring was still tried with the form's value");
   assert.ok(c.total() <= 3, JSON.stringify(c.wrong));
-  // the dialog asks for the first one; its answer is tried on the other nineteen
+  // the dialog asks for the first one; its answer is tried on the other thirty-nine
   const r2 = await firstUse(ctx, { ed: HX, guest: CUR.guest }, { overrides: { [r.keys[0]]: CUR.ed }, proven: r.proven });
   assert.equal(r2.outcome, "saved");
-  assert.equal(Object.keys(r2.differ.ed).length, 20);
+  assert.equal(Object.keys(r2.differ.ed).length, 40);
   assert.ok(c.total() <= 3, "a refused value was sent again");
 });
 
 test("first use after a change that stopped part way: the old value typed, most accounts take it; never 'form-wrong'", async () => {
-  // Review round 2: Physician Hiring, ed@ and ed-1 have the new value; ed-2 to ed-19 still the old one
+  // Review round 2: Physician Hiring, ed@ and ed-1 have the new value; ed-2 to ed-39 still the old one
   const NEWV = "invented-ed-new-part-3";
   const passwords = all();
   for (const k of ["hiring:committee", "voting:ed", "voting:ed-1"]) passwords[k] = NEWV;
@@ -65,11 +65,11 @@ test("first use after a change that stopped part way: the old value typed, most 
   const r = await firstUse(ctx, { ed: CUR.ed, guest: CUR.guest });
   assert.equal(r.outcome, "refused");
   assert.deepEqual(r.keys, ["voting:ed", "voting:ed-1", "hiring:committee"]);
-  for (let k = 2; k <= 19; k++) assert.equal(r.proven[`voting:ed-${k}`], CUR.ed);
+  for (let k = 2; k <= 39; k++) assert.equal(r.proven[`voting:ed-${k}`], CUR.ed);
   assert.equal(c.total(), 3);
 });
 
-test("first use: one of the twenty differs; the dialog is about that one only", async () => {
+test("first use: one of the forty differs; the dialog is about that one only", async () => {
   const passwords = all(); passwords["voting:ed-5"] = "invented-console-ed-5";
   const c = counting(passwords);
   const ctx = { auth: c.auth, store: fresh(), guard: makeGuard(), mainValue: CUR.leadership };
@@ -94,7 +94,7 @@ test("one paused account: named, skipped for 5 minutes, the rest checked; two in
   const q = await quietCheck({ auth: s.auth, session: s.session, guard });
   assert.equal(q.stopped, null);
   assert.deepEqual(q.paused, ["voting:ed-7"]);
-  assert.equal(q.results.filter((x) => x.ok).length, 24);
+  assert.equal(q.results.filter((x) => x.ok).length, 44);
   assert.equal(pausedText(q.paused), "Motion Voting's ED account 7 is paused by Firebase after too many wrong passwords. This lifts by itself within about 5 minutes. Wait, then try again.");
   // not asked again while paused, by the quiet check or by Check
   s.auth.log.length = 0;
@@ -124,7 +124,7 @@ test("one paused account: named, skipped for 5 minutes, the rest checked; two in
   g1.notePaused("voting:ed-2"); g1.notePaused("voting:ed-2");
   assert.equal(g1.throttled, false);
   // three in a row, or two in a row in two tools: probably this device or network; every check stops
-  pausedNow = ["voting:ed-19", "hiring:committee"];
+  pausedNow = ["voting:ed-39", "hiring:committee"];   // the last Motion Voting one, then Physician Hiring's
   const g2 = makeGuard({ now: () => t });
   const q3 = await quietCheck({ auth: s.auth, session: s.session, guard: g2 });
   assert.equal(q3.stopped, "throttled");
@@ -169,14 +169,14 @@ async function presses(passwords, answers) {
 test("round 3/4: first use with the tools on three values; one wrong try per account per press, then saved", async () => {
   const W = "invented-ed-other-w4", Z = "invented-ed-other-z5";
   const passwords = all();
-  for (const k of ["voting:ed", "voting:ed-1", "voting:ed-19"]) passwords[k] = W;
+  for (const k of ["voting:ed", "voting:ed-1", "voting:ed-39"]) passwords[k] = W;
   const answers = Object.fromEntries(Object.keys(passwords).map((k) => [k, passwords[k]]));
   const a = await presses(passwords, answers);
   assert.equal(a.r.outcome, "saved");
   // three values: W, Z and the form's (Physician Hiring's)
   const p2 = all();
   for (const k of ["voting:ed", "voting:ed-1"]) p2[k] = W;
-  for (let k = 2; k <= 19; k++) p2[`voting:ed-${k}`] = Z;
+  for (let k = 2; k <= 39; k++) p2[`voting:ed-${k}`] = Z;
   const b = await presses(p2, Object.fromEntries(Object.keys(p2).map((k) => [k, p2[k]])));
   assert.equal(b.r.outcome, "saved");
 });
@@ -213,7 +213,7 @@ test("round 3: the check after a change stops signing in once this device looks 
   auth.open = async (a, pw) => { sent++; if (a.key === "voting:ed-1" || a.key === "voting:ed-2" || a.key === "voting:ed-3") throw Object.assign(new Error("t"), { code: "auth/too-many-requests" }); return inner(a, pw); };
   const g = mg();
   const bad = await verify(gd(auth, g), ["ed"], { ed: { value: CUR.ed } }, g);
-  assert.equal(bad.length, 20);   // ed@ took it; three paused, then the other seventeen not asked
+  assert.equal(bad.length, 40);   // ed@ took it; three paused, then the other thirty-seven not asked
   assert.equal(sent, 4);   // ed@ plus the three that answered "paused"
 });
 
