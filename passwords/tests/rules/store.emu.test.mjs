@@ -39,8 +39,8 @@ test("first use, every role's change and a Leadership change all pass the real r
     assert.equal(c.ok, true, `${role}: ${c.error && c.error.code}`);
   }
   const raw = await store.read();
-  // first use, then ED 24 (11 accounts: Motion Voting's ten and Physician Hiring's), Guest 4, Leadership 8
-  assert.equal(raw.gen, 1 + 24 + 4 + 8);
+  // first use, then ED 44 (21 accounts: Motion Voting's twenty and Physician Hiring's), Guest 4, Leadership 8
+  assert.equal(raw.gen, 1 + 44 + 4 + 8);
   assert.equal(raw.locks.length, 1);
   for (const v of [...Object.values(CUR), ...Object.values(NEXT)]) assert.ok(!JSON.stringify(raw).includes(v));
   assert.equal((await openSession({ store, password: CUR.leadership })).state, "locked");

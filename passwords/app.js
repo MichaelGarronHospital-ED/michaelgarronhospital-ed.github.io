@@ -448,11 +448,25 @@ async function runFlow(ctl, r, start, again = {}) {
   const state = Object.fromEntries(accts.map((a) => [a.key, "wait"]));
   const p0 = S.session.content.pending;
   if (p0) for (const k of p0.done || []) state[k] = "done";
+  // one row per tool: Motion Voting's twenty ED accounts are one row with a count, so the
+  // list stays short on a phone (voting-17)
+  const groups = [];
+  for (const a of accts) {
+    const g = groups.find((x) => x.project === a.project);
+    if (g) g.keys.push(a.key); else groups.push({ project: a.project, keys: [a.key], label: a.label });
+  }
+  for (const g of groups) if (g.keys.length > 1) g.label = `${capital(C.TOOL_OF[g.project])}, ${g.keys.length} ${w} accounts`;
+  const groupState = (g) => {
+    const n = g.keys.length, k = g.keys.filter((x) => state[x] === "done").length;
+    if (k === n) return { cls: "done", text: "changed", done: true };
+    if (k > 0 || g.keys.some((x) => state[x] === "now")) return { cls: "now", text: n > 1 ? `changing... (${k} of ${n})` : "changing...", done: false };
+    return { cls: "wait", text: "waiting", done: false };
+  };
   let verifying = false, first = true, say = null;
   const paint = (text = C.TEXT.keepOpen) => {
     // read out the whole step once, then only the account that just changed (round 2 m2)
     ctl.step({ title: `Changing the ${w} password`, focus: first, say: first ? undefined : say || false, html: `<p id="pwErr" class="pw-msg is-busy">${h(text)}</p>
-      <ul class="pw-steps">${accts.map((a) => `<li class="is-${state[a.key]}">${h(a.label)}: ${state[a.key] === "done" ? "changed" : state[a.key] === "now" ? "changing..." : "waiting"}</li>`).join("")}</ul>
+      <ul class="pw-steps">${groups.map((g) => { const st = groupState(g); return `<li class="is-${st.cls}">${h(g.label)}: ${st.text}</li>`; }).join("")}</ul>
       ${verifying ? `<p class="ed-hint">Checking each tool takes the new password...</p>` : ""}` });
     first = false;
   };
@@ -463,11 +477,12 @@ async function runFlow(ctl, r, start, again = {}) {
   try {
     res = await start(ctx({ onProgress: (p) => {
       say = null;
+      const before = groups.map((g) => groupState(g).done);
       for (const a of accts) {
         const was = state[a.key];
         state[a.key] = p.done.includes(a.key) ? "done" : p.inProgress === a.key ? "now" : was === "done" ? "done" : "wait";
-        if (was !== "done" && state[a.key] === "done") say = `${a.label}: changed`;
       }
+      groups.forEach((g, i) => { if (!before[i] && groupState(g).done) say = `${g.label}: changed`; });
       if (p.verifying && !verifying) say = "Checking each tool takes the new password.";
       if (p.verifying) verifying = true;
       paint();

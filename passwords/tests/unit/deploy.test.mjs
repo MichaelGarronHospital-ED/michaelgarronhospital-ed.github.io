@@ -37,7 +37,7 @@ for (const [name, c, r] of [["the repo's files", cfg, rules], ["a filled-in copy
     const m = await load(blankAdminUid(c));
     assert.equal(m.ACCOUNTS.find((a) => a.key === "admin:leadership").uid, "");
     // the 5 tool accounts and the 9 more Motion Voting ED ones keep theirs; only the admin uid is blank
-    assert.equal(m.ACCOUNTS.filter((a) => a.uid).length, 14);
+    assert.equal(m.ACCOUNTS.filter((a) => a.uid).length, 24);
     assert.deepEqual(m.ACCOUNTS.filter((a) => !a.uid).map((a) => a.key), ["admin:leadership"]);
   });
 }

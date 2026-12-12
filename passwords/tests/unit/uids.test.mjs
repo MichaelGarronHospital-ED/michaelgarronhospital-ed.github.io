@@ -20,10 +20,10 @@ test("the admin uid in config.js equals the one in firestore.rules", () => {
   else assert.equal(inRules[0], admin);
 });
 
-// Motion Voting's nine extra ED accounts (voting-17) have fixed, chosen uids ed-pool-1 to 9,
+// Motion Voting's nineteen extra ED accounts (voting-17) have fixed, chosen uids ed-pool-1 to 19,
 // not Firebase-made ones; every other account keeps the strict Firebase shape.
-const POOL = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `voting:ed-${n}`);
-test("every other account has a uid, and the fifteen emails are the Phase A .invalid ones", () => {
+const POOL = Array.from({ length: 19 }, (_, i) => `voting:ed-${i + 1}`);
+test("every other account has a uid, and the twenty-five emails are the Phase A .invalid ones", () => {
   assert.deepEqual(ACCOUNTS.filter((a) => a.n).map((a) => a.key), POOL);
   for (const a of ACCOUNTS) {
     if (a.key === "admin:leadership") continue;
