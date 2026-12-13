@@ -759,12 +759,17 @@ function stepStale(ctl, r, key, known, fromChange) {
         if (o === "throttled") return showErr([res.key ? C.pausedText([res.key]) : C.TEXT.throttled]);
         if (o === "error") return showErr([C.TEXT.noConnection]);
         if (o === "need-more") return stepStale(c, r, res.keys[0], res.known, fromChange);
-        if (o === "ok") { roleIsFine(r); return stepNote(c, "Nothing to change", C.TEXT.sameAsSaved, "good"); }
+        // then check again, as after Finish without: a pool account that refused
+        // the typed value is left out of known, and only the quiet check names it
+        // (break-it v2)
+        if (o === "ok") { roleIsFine(r); stepNote(c, "Nothing to change", C.TEXT.sameAsSaved, "good"); runQuiet(); return; }
         if (o === "save") {
           try { await C.saveStale(ctx(), r, res.value); }
           catch (e) { if (e && e.code === "changed-elsewhere") return elsewhere(c); return showErr([C.TEXT.noSave]); }
           roleIsFine(r);
-          return stepNote(c, "Saved", C.TEXT.savedStale, "good");
+          stepNote(c, "Saved", C.TEXT.savedStale, "good");
+          runQuiet();
+          return;
         }
         // the role's accounts differ, or it is the same as another role: set a new one now
         diffFrom[r] = res.from;

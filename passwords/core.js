@@ -868,7 +868,7 @@ export async function checkTyped({ auth, session, guard }, role, key, typed, { s
   const unknown = [];
   // the own accounts first: a pool account is sent the saved value only once one
   // of them took it, and one that takes neither is left behind (named by the
-  // quiet check later), never a dialog of its own
+  // quiet check the page runs again right after saving), never a dialog of its own
   for (const b of ownFirst(accountsFor([role]))) {
     if (b.key in k) continue;
     if (b.main) { k[b.key] = session.mainValue; continue; }

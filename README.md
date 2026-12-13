@@ -235,6 +235,12 @@ asked.
   **without them**) saves the new password and ends the change; the ED row then names the
   account left behind. A lost connection, this device being paused, or a problem with
   Motion Voting's `ed@` or Physician Hiring's account still stops the change, as before.
+  When `ed@` and Physician Hiring's account were both set to other passwords outside the
+  page, Check sends the extra accounts nothing, but the change still asks each of them
+  (after `ed@` took its password) and changes them like the rest; none is left behind for
+  that reason alone.
+- **After "Type the one in use" saves the ED password**, the page checks the ED row again
+  at once, so an extra account that does not take the saved password is named right away.
 - **Keep the screen on and the page in front until it says Done** (an ED change takes
   about 3 minutes). The page asks the browser to keep the screen on while a change runs.
   A computer warns before closing the page while a change runs; iPhone Safari does not

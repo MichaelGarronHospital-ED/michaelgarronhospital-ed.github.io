@@ -315,6 +315,23 @@ for (const kind of H.browsersToRun()) {
       await finish(p);
     });
 
+    it("8d stale: changed elsewhere but one extra ED account missed; Saved, and the row names it at once (break-it v2)", T, async () => {
+      await H.reset(); await H.seedVault(CUR);
+      for (const k of H.keysOf("ed")) if (k !== "voting:ed-4") await H.setPassword(k, V.same);
+      const p = await signedIn();
+      await H.rowButton(p, "ed", "stale").click();
+      await H.waitDialog(p, "The ED password in use");
+      await p.fill("#pwTyped", V.same);
+      await H.dialogClick(p, "Check");
+      await H.waitDialog(p, "Saved");
+      await H.dialogClick(p, "Close");
+      await H.onMain(p);
+      const row = await H.rowText(p, "ed");
+      assert.ok(row.includes(leftText(["voting:ed-4"])), row);
+      assert.equal((await H.openRaw(V.lead)).content.roles.ed, V.same);
+      await finish(p);
+    });
+
     it("8c stale: the typed value equals another role's: not saved, Change opens; Cancel keeps the row's warning", T, async () => {
       await H.reset(); await H.seedVault(CUR);
       await H.setPassword("hiring:applicant", V.ed);

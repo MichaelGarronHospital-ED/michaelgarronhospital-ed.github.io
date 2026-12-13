@@ -136,7 +136,12 @@ README "Passwords page" explains it for people. The dashboard gear (`index.html`
   so a stale saved value reaches zero pool accounts; a pool refusal goes to `left`, never
   `stale`, and never turns Change off. The page remembers left keys per vault gen in
   localStorage `ed_pw_left` (`{ gen, keys }`, keys only); "Check it again" forgets them.
-  The quiet check asks no pool account while its role has a pending change. During a
+  The quiet check asks no pool account while its role has a pending change. `preflight`
+  marks a pool account `unasked` when no own account took the saved value (both on
+  `from` values); `changePassword` never skips those (break-it v2: it left all 39 behind),
+  `applyChange` asks them after voting ed@. After the stale flow saves (or finds the saved
+  value right), app.js runs the quiet check again, as after Finish without, so a pool
+  account that refused the typed value is named at once. During a
   change (`applyChange`) a pool account that refuses, is paused or switched off goes to
   `pending.skipped` and the run goes on (stage `partial`); a network error, the device
   stop or any own-account problem still stops it. Finish sends a skipped account the new
