@@ -214,10 +214,13 @@ missing, the workspace script `add-ed-accounts.py --apply` makes or repairs it.
 **Only the ED password's own two accounts decide whether the saved ED password is still
 in use:** Motion Voting's `ed@` and Physician Hiring's. The thirty-nine extra accounts
 (`ed-1@` to `ed-39@`) are checked last, and are sent the saved password only after one of
-those two took it in the same check. So a saved ED password that is out of date reaches
-none of the thirty-nine: if an own account refuses it, the row names that account and asks
-for the password in use, as for any other password; if neither answers, nothing more is
-asked.
+those two took it in the same check. So during the checks a saved ED password that is out
+of date is sent to none of the thirty-nine: if an own account refuses it, the row names that
+account and asks for the password in use, as for any other password; if neither answers,
+nothing more is asked. One exception, in a change: when both own accounts were found on
+other passwords (with **Type the one in use**), each of the thirty-nine is sent the saved ED
+password once, after `ed@`; one that is on yet another password then also gets the new one
+once and is left behind. That is two wrong tries for that account, the most one press sends.
 
 - **An extra account that refuses the saved ED password is "left behind"**: the ED row
   names it ("Motion Voting's ED account 3 does not take the saved password ...", with the
@@ -235,12 +238,22 @@ asked.
   refused it on this page already, so never more than two wrong tries per account per
   press. Meanwhile Show and Copy give the new password. **Finish without it** (or
   **without them**) saves the new password and ends the change; the ED row then names the
-  account left behind. A lost connection, this device being paused, or a problem with
+  account left behind. For an account that refused (changed outside the page), press
+  **Finish without it** first, then run the repair with the new ED password, then **Check
+  it again**: while the change is unfinished, `add-ed-accounts.py` says to press Finish
+  the change first, which can't finish while that account refuses. A lost connection, this device being paused, or a problem with
   Motion Voting's `ed@` or Physician Hiring's account still stops the change, as before.
   When `ed@` and Physician Hiring's account were both set to other passwords outside the
   page, Check sends the extra accounts nothing, but the change still asks each of them
   (after `ed@` took its password) and changes them like the rest; none is left behind for
-  that reason alone.
+  that reason alone. That holds when both were set to the same password too: **Type the
+  one in use** then opens Change ("Not all of Motion Voting's ED accounts have the same
+  password") instead of saving it, since the extra accounts may still have the old one.
+- **First use, or a new saved copy:** only `ed@` and Physician Hiring's account must take
+  the ED password typed. An extra account that is paused or switched off is left behind.
+  One that takes none of the passwords is asked about ("Type the one it uses"), and the
+  same dialog offers **Save without it** (or **without them**) when nobody knows it. Either
+  way the copy is saved and the ED row names that account as left behind, with the repair.
 - **After "Type the one in use" saves the ED password**, the page checks the ED row again
   at once, so an extra account that does not take the saved password is named right away.
 - **Keep the screen on and the page in front until it says Done** (an ED change takes

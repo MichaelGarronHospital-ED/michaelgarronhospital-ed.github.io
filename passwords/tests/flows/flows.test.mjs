@@ -11,7 +11,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as H from "./harness.mjs";
-import { TEXT, TIMING, staleText, differText, sameAsText, staleRowText, failureText, gateWrongText, blockedBy, leftText, partialText, withoutText } from "../../core.js";
+import { TEXT, TIMING, staleText, differText, sameAsText, staleRowText, failureText, gateWrongText, blockedBy, leftText, partialText, withoutText,
+  firstUseAskText } from "../../core.js";
 
 const V = H.V;
 const AXE = fs.readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8");
@@ -293,6 +294,26 @@ for (const kind of H.browsersToRun()) {
       const o = await H.openRaw(V.lead);
       assert.equal(o.content.roles.ed, V.ed2);
       assert.ok(!JSON.stringify(o.content).includes(V.console), "the old value is still in the vault");
+      await finish(p);
+    });
+
+    it("8d stale: ed@ and Physician Hiring's ED account set to the same value, the extra forty not: Change opens, and every account moves", T, async () => {
+      await H.reset(); await H.seedVault(CUR);
+      await H.setPassword("voting:ed", V.same); await H.setPassword("hiring:committee", V.same);
+      const p = await signedIn();
+      const gen = (await H.rawVault()).gen;
+      await H.rowButton(p, "ed", "stale").click();
+      await H.waitDialog(p, "The ED password in use");
+      await p.fill("#pwTyped", V.same);
+      await H.dialogClick(p, "Check");
+      // not saved: the extra accounts may still have the saved one (break-it v2)
+      await H.waitDialog(p, "New ED password");
+      assert.ok((await H.dialogText(p)).includes(differText("ed", { "voting:ed": V.same, "hiring:committee": V.same })));
+      assert.equal((await H.rawVault()).gen, gen, "saved before the change");
+      await H.saveNew(p, V.ed2);
+      await H.waitDialog(p, "Done");
+      await accepts("ed", V.ed2);
+      assert.equal((await H.openRaw(V.lead)).content.roles.ed, V.ed2);
       await finish(p);
     });
 
@@ -773,6 +794,24 @@ for (const kind of H.browsersToRun()) {
       assert.ok((await H.rowText(p, "ed")).includes(staleRowText("ed")));
       assert.equal(await H.rowButton(p, "ed", "change").isDisabled(), false);
       assert.equal(await H.rowButton(p, "ed", "change").textContent(), "Set a new ED password");
+      await finish(p);
+    });
+
+    it("v2 recovery: an extra ED account on a password nobody knows; Save without it; the row names it", T, async () => {
+      await H.reset(); await H.seedVault(CUR, { lockPassword: V.other });
+      await H.setPassword("voting:ed-3", V.console);
+      const p = await open();
+      await H.signIn(p, V.lead);
+      await p.waitForSelector("#fuEd", { timeout: 30000 });
+      await p.fill("#fuEd", V.ed); await p.fill("#fuGuest", V.guest); await p.click("#fuGo");
+      await H.waitDialog(p, "The ED password in use");
+      assert.ok((await H.dialogText(p)).includes(firstUseAskText("voting:ed-3", ["voting:ed-3"])), await H.dialogText(p));
+      await H.dialogClick(p, "Save without it");
+      await H.onMain(p);
+      assert.deepEqual((await H.openRaw(V.lead)).content.roles, CUR);
+      const row = await H.rowText(p, "ed");
+      assert.ok(row.includes(leftText(["voting:ed-3"])), row);
+      assert.equal(await H.accepts("voting:ed-3", V.console), true, "it was changed");
       await finish(p);
     });
 

@@ -35,8 +35,13 @@
 //     account that is not in the pool: for ED, voting ed@ and hiring committee@).
 //     A pool account is sent the saved value only after an own account of its
 //     role took it in the same run (quietCheck, preflight; in a change, an own
-//     account goes first and a problem on it stops the run). So a saved value
-//     that is out of date reaches no pool account at all. A pool account that
+//     account goes first and a problem on it stops the run). So during the
+//     checks a saved value that is out of date reaches no pool account. One
+//     exception, in a change: when both own accounts were found on other values
+//     (the stale flow's from, preflight's "unasked"),
+//     each pool account is sent the saved value once, after voting ed@ took its
+//     value; one on a third value then gets the new value once and is left
+//     behind (two wrong tries, the most one press sends it). A pool account that
 //     refuses is "left behind": named, never a reason to call the row out of
 //     date or to stop a change (pending.skipped, Finish tries it again).
 //   - A password value never reaches the console, storage, an error message,
@@ -845,7 +850,8 @@ export async function fixAccount({ auth, session, guard }, key, typed) {
 //          | "ok"          (it is the saved value after all)
 //          | "save"        (every account takes value, unlike the other roles: saveStale)
 //          | "same-as-other" (otherRole: not saved; open Change with from)
-//          | "differ"      (the accounts differ: open Change with from)
+//          | "differ"      (the accounts differ, or the own accounts agree on a
+//                           value the pool was never asked against: open Change with from)
 //          | "throttled" | "error" (key: the account that answered so),
 //   known, from, value }
 export async function checkTyped({ auth, session, guard }, role, key, typed, { status = {}, known = {} } = {}) {
@@ -856,6 +862,7 @@ export async function checkTyped({ auth, session, guard }, role, key, typed, { s
   if (c.pending && c.pending.role === role) throw fail("pending-role", "Finish this change first.");
   if (c.pending) throw fail("pending-other", blockedBy(c, role));
   const k = { ...known };
+  const unasked = [];   // pool accounts never sent the saved value (no own account took it)
   const ad = guarded(auth, guard);
   const tryOne = async (acct, v) => {
     if (acct.main) return v === session.mainValue ? "ok" : "refused";
@@ -882,10 +889,12 @@ export async function checkTyped({ auth, session, guard }, role, key, typed, { s
     if (t === "ok") { k[b.key] = typed; continue; }
     if (t === "error") return { outcome: t, known: k, key: b.key };
     if (b.n) {
-      if (t === "refused" && status[b.key] !== "refused" && Object.keys(k).some((x) => !isPool(x) && k[x] === c.roles[role])) {
-        const t2 = await tryOne(b, c.roles[role]);
-        if (t2 === "ok") k[b.key] = c.roles[role];
-        if (t2 === "error") return { outcome: t2, known: k, key: b.key };
+      if (t === "refused" && status[b.key] !== "refused") {
+        if (Object.keys(k).some((x) => !isPool(x) && k[x] === c.roles[role])) {
+          const t2 = await tryOne(b, c.roles[role]);
+          if (t2 === "ok") k[b.key] = c.roles[role];
+          if (t2 === "error") return { outcome: t2, known: k, key: b.key };
+        } else unasked.push(b.key);
       }
       continue;
     }
@@ -898,10 +907,19 @@ export async function checkTyped({ auth, session, guard }, role, key, typed, { s
     unknown.push(b.key);
   }
   if (unknown.length) return { outcome: "need-more", keys: unknown, known: k };
-  return sortOut(c, role, k);
+  return sortOut(c, role, k, unasked);
 }
 
-function sortOut(c, role, k) {
+// unasked: pool accounts that refused the typed value and were never sent the
+// saved value, because no own account took it. When no pool account took the
+// typed value either, the outside reset did not reach the pool, so it is most
+// likely still on the saved value: the typed one is not saved for the role
+// ("save" would leave all 39 behind on the old password: break-it v2, own
+// accounts both reset to the same value). Change opens instead, and asks them
+// the saved value after voting ed@ (preflight's "unasked"). When some pool
+// accounts took it, the reset reached the pool and the odd ones are left
+// behind as before (named by the quiet check run after the save).
+function sortOut(c, role, k, unasked = []) {
   // (pool accounts left behind are not in k)
   const keys = accountsFor([role]).map((b) => b.key).filter((x) => x in k);
   const values = [...new Set(keys.map((x) => k[x]))];
@@ -911,6 +929,7 @@ function sortOut(c, role, k) {
   if (v === c.roles[role]) return { outcome: "ok", known: k };
   const otherRole = ROLES.find((o) => o !== role && c.roles[o] === v);
   if (otherRole) return { outcome: "same-as-other", otherRole, known: k, from };
+  if (unasked.length && !Object.keys(k).some((x) => isPool(x) && k[x] === v)) return { outcome: "differ", known: k, from };
   return { outcome: "save", value: v, known: k };
 }
 
@@ -941,14 +960,18 @@ export async function saveStale({ session }, role, value) {
 // (expectGen = the document's gen; the new copy replaces it).
 // typed: { ed, guest } in use now. overrides: { <key>: value } typed for one
 // account in the stale dialog. proven: { <key>: value } accounts already
-// proven (not tried again). -> {
-//   outcome: "refused" (keys) | "form-wrong" (role: no account takes the
-//            form's value) | "same" (roles) | "saved" (session, differ)
+// proven (not tried again). leave: save even if pool accounts refuse (they are
+// left behind; the dialog's "Save without"). -> {
+//   outcome: "refused" (keys; when all are pool accounts, the dialog can save
+//            without them) | "form-wrong" (role: no account takes the form's value)
+//          | "same" (roles)
+//          | "saved" (session, differ, left: pool accounts paused or switched
+//            off, and with leave those that took none of the values: left behind)
 //          | "throttled" | "disabled" | "error" (key), proven }
 // differ: { <role>: from } for a role whose accounts take different values:
 // open its Change with that from straight away (the change's start write
 // records it; if cancelled, the quiet check finds it again).
-export async function firstUse({ auth, store, guard, mainValue, expectGen = 0 }, typed, { overrides = {}, proven = {} } = {}) {
+export async function firstUse({ auth, store, guard, mainValue, expectGen = 0 }, typed, { overrides = {}, proven = {}, leave = false } = {}) {
   const current = { leadership: mainValue, ed: typed.ed, guest: typed.guest };
   const errs = validateCurrent(ROLES, current);
   if (errs.length) return { outcome: "invalid", errors: errs, proven };
@@ -959,6 +982,7 @@ export async function firstUse({ auth, store, guard, mainValue, expectGen = 0 },
   const opened = new Set();   // tools whose cut-off accounts are tried after all
   let cut = {};               // tool -> accounts not sent the form's value (the cap)
   const wrongNow = new Set(); // accounts that refused a value in this call: at most one wrong try each per press
+  const gone = new Set();     // pool accounts paused or switched off in this call: left behind
   // accounts of a's tool that refused the form's value, in this call or before (the guard)
   const noOf = (a, form) => Math.max(formNo[toolOf(a)] || 0,
     guard ? accountsFor([a.role]).filter((b) => b.project === a.project && guard.refusedBefore(b.key, form)).length : 0);
@@ -967,6 +991,8 @@ export async function firstUse({ auth, store, guard, mainValue, expectGen = 0 },
     try { s = await ad.open(a, v); pr[a.key] = v; return null; }
     catch (e) {
       const why = whyOf(e);
+      // a pool account paused or switched off is left behind (typing a value can't help)
+      if (why !== "refused" && a.n && leaveBehind(e)) { wrongNow.add(a.key); gone.add(a.key); return "refused"; }
       if (why !== "refused") return { outcome: why === "rules" ? "error" : why, key: a.key, proven: pr };
       if (v === current[a.role]) formNo[toolOf(a)] = (formNo[toolOf(a)] || 0) + 1;
       wrongNow.add(a.key);
@@ -1029,10 +1055,17 @@ export async function firstUse({ auth, store, guard, mainValue, expectGen = 0 },
     const mine = accountsFor([r]);
     if (mine.every((b) => refused.includes(b.key) && !overrides[b.key])) return { outcome: "form-wrong", role: r, proven: pr };
   }
-  if (refused.length) return { outcome: "refused", keys: refused, proven: pr };
+  // only the own accounts decide (break-it v2). A pool account paused or switched
+  // off is left behind. One that refuses is asked about in the dialog (its answer
+  // may cover the others, say after a change that stopped part way), but never
+  // blocks: with leave (the dialog's "Save without"), it is left behind too. The
+  // quiet check names them once the copy is saved (repair: add-ed-accounts.py).
+  const ask = refused.filter((k) => !gone.has(k));
+  if (ask.some((k) => !isPool(k)) || (ask.length && !leave)) return { outcome: "refused", keys: ask, proven: pr };
+  const left = refused.filter((k) => isPool(k));
   const roles = {}, differ = {};
   for (const r of ROLES) {
-    const keys = accountsFor([r]).map((a) => a.key);
+    const keys = accountsFor([r]).map((a) => a.key).filter((k) => k in pr);
     const vals = keys.map((k) => pr[k]);
     // Leadership is the value that signed in; else the typed one if an account
     // takes it, else the first account's
@@ -1047,7 +1080,7 @@ export async function firstUse({ auth, store, guard, mainValue, expectGen = 0 },
   const doc = await store.write(expectGen || 0, async () => ({ v: 1, gen, locks: await seal(content, [lock], gen) }));
   const session = new Session({ store, mainValue });
   await session.adopt(doc, [madeFrom(lock, mainValue)]);
-  return { outcome: "saved", session, differ, proven: pr };
+  return { outcome: "saved", session, differ, left, proven: pr };
 }
 
 // ---- the Firebase adapter -----------------------------------------------------------
@@ -1235,7 +1268,10 @@ export function partialText(left = []) {
   const say = (keys, why) => { if (keys.length) out.push(`${poolNames(keys)} ${keys.length === 1 ? "was" : "were"} left behind: ${why(keys.length === 1)}`); };
   say(of("throttled"), (one) => `Firebase paused ${one ? "it" : "them"} after too many wrong passwords. Press Finish the change in about 5 minutes.`);
   say(of("disabled"), (one) => `${one ? "it is" : "they are"} switched off. Switch ${one ? "it" : "them"} on in the Firebase console (${consoleWhere(byKey(of("disabled")[0]))}), then press Finish the change.`);
-  say(of("refused"), (one) => `${one ? "it was" : "they were"} changed outside this page. Repair: add-ed-accounts.py --apply --from-file with the new ED password, see RUNBOOK, then press Finish the change.`);
+  // Finish without first (break-it v2): the repair script compares its file with
+  // the saved copy and, while a change is unfinished, says to press Finish the
+  // change first, which can't finish while the account refuses
+  say(of("refused"), (one) => `${one ? "it was" : "they were"} changed outside this page. To repair ${one ? "it" : "them"}, first press ${withoutLabel(left.map((x) => x.key))}, then run add-ed-accounts.py --apply --from-file with the new ED password (see RUNBOOK), then press ${leftButton(of("refused"))} on the ED row.`);
   out.push(`Every other account has the new password. To stop waiting, finish without ${left.length === 1 ? "it" : "them"}: the new password is saved here and ${left.length === 1 ? "it stays" : "they stay"} named on the ED row until repaired.`);
   return out.join(" ");
 }
@@ -1255,6 +1291,18 @@ export function staleText(key, more = 0) {
   const also = more > 0 ? ` Neither ${more === 1 ? "does 1 other account" : `do ${more} other accounts`}.` : "";
   return `${accountName(key)} doesn't accept the saved ${w} password.${also} Someone may have changed it another way.`;
 }
+// first use: the dialog for an account that didn't take the typed value. keys:
+// every account still not known; when all are extra ED accounts, the dialog
+// can save without them (firstUse's leave)
+export const firstUseCanLeave = (keys = []) => keys.length > 0 && keys.every((k) => isPool(k));
+export const firstUseLeaveLabel = (keys = []) => (keys.length === 1 ? "Save without it" : "Save without them");
+export function firstUseAskText(key, keys = [key]) {
+  const a = byKey(key), w = ROLE_WORD[a.role];
+  const base = `${accountName(key)} doesn't accept that ${w} password. Type the one it uses.`;
+  if (!firstUseCanLeave(keys)) return base;
+  const one = keys.length === 1;
+  return `${base} If nobody knows it, press ${firstUseLeaveLabel(keys)}: ${one ? "it is" : `${poolNames(keys)} are`} then named on the ED row as left behind, with the repair.`;
+}
 // first use: no account takes the value typed on the form for this role
 export const formWrongText = (role) => `No tool accepts that ${ROLE_WORD[role]} password. Check it was typed right.`;
 export const staleRowText = (role) => `Not the same in every tool. Set a new ${ROLE_WORD[role]} password.`;
@@ -1269,6 +1317,11 @@ export function differText(role, from = {}) {
   const oddP = [...new Set(accts.filter((a) => a.key in from).map((a) => a.project))];
   if (oddP.length === 1 && accts.some((a) => a.project === oddP[0] && !(a.key in from)))
     return `Not all of ${TOOL_OF[oddP[0]]}'s ${w} accounts have the same password. Set one new ${w} password for every tool now.`;
+  // the own accounts agree on one value and only pool accounts are left out (they
+  // may still be on the saved one): the odd ones are in that tool
+  const out = accts.filter((a) => !(a.key in from));
+  if (out.length && out.every((a) => a.n) && new Set(Object.values(from)).size === 1)
+    return `Not all of ${TOOL_OF[out[0].project]}'s ${w} accounts have the same password. Set one new ${w} password for every tool now.`;
   const tools = [...new Set(accts.map((a) => TOOL_OF[a.project]))];
   const t = list(tools.map((x, i) => (i === 0 ? x.charAt(0).toUpperCase() + x.slice(1) : x)));
   return `${t} have different ${ROLE_WORD[role]} passwords. Set one new ${ROLE_WORD[role]} password for ${tools.length > 2 ? "all of them" : "both"} now.`;

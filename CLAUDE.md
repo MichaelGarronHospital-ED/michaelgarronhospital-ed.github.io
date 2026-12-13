@@ -133,7 +133,11 @@ README "Passwords page" explains it for people. The dashboard gear (`index.html`
   only the role's own accounts do (`voting:ed`, `hiring:committee`). The checks
   (`quietCheck`, `preflight`, `checkTyped`) take own accounts first (`ownFirst`) and send a
   pool account the saved value only after an own account of the role took it in that run,
-  so a stale saved value reaches zero pool accounts; a pool refusal goes to `left`, never
+  so a stale saved value reaches no pool account during the checks. One exception, in a
+  change: when both own accounts were found on other values (the stale flow's `from`,
+  `preflight`'s `unasked`), each pool account is sent the saved value once, after voting
+  ed@; one on a third value then also gets the new value once (F114) and is left behind,
+  so at most two wrong tries per press. A pool refusal goes to `left`, never
   `stale`, and never turns Change off. The page remembers left keys per vault gen in
   localStorage `ed_pw_left` (`{ gen, keys }`, keys only); "Check it again" forgets them.
   A remembered key means "refused the saved value": `preflight` skips it only when the
@@ -142,7 +146,16 @@ README "Passwords page" explains it for people. The dashboard gear (`index.html`
   The quiet check asks no pool account while its role has a pending change. `preflight`
   marks a pool account `unasked` when no own account took the saved value (both on
   `from` values); `changePassword` never skips those (break-it v2: it left all 39 behind),
-  `applyChange` asks them after voting ed@. After the stale flow saves (or finds the saved
+  `applyChange` asks them after voting ed@. `checkTyped` never saves ("save") when a pool
+  account refused the typed value and was never sent the saved one (no own account took
+  it): `sortOut` returns "differ" instead, so the change asks it the saved value (break-it
+  v2: both own accounts reset to the SAME value, saving it stranded all 39 on the old
+  one) and no pool account took the typed value; when some did, the reset reached the pool
+  and the odd ones are left behind as before. First use and recovery (`firstUse`) are
+  decided by the own accounts too: a pool account paused or switched off is left behind
+  (`left`); one that refuses is still asked about in the dialog (its answer may cover
+  the rest), which then offers "Save without it/them" (`leave`, `firstUseCanLeave`), so
+  one account nobody knows never blocks a new copy. The quiet check then names them. After the stale flow saves (or finds the saved
   value right), app.js runs the quiet check again, as after Finish without, so a pool
   account that refused the typed value is named at once. During a
   change (`applyChange`) a pool account that refuses, is paused or switched off goes to

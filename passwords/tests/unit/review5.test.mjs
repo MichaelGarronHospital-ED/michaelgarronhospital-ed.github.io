@@ -143,7 +143,7 @@ test("a pool account changed outside: the change goes on, it is skipped and name
   assert.equal(shownValue(s.session.content, "ed"), NEXT.ed, "Show and Copy give the new one");
   assert.equal(shownValue(s.session.content, "guest"), CUR.guest);
   assert.match(pendingText(s.session.content), /Every account but Motion Voting's ED account 5 has the new password/);
-  assert.match(partialText(r.left), /^Motion Voting's ED account 5 was left behind: it was changed outside this page\. Repair: add-ed-accounts\.py --apply --from-file/);
+  assert.match(partialText(r.left), /^Motion Voting's ED account 5 was left behind: it was changed outside this page\. To repair it, first press Finish without it, then run add-ed-accounts\.py --apply --from-file/);
   // the quiet check while it is pending asks no pool account
   s.reset();
   await quietCheck(s.ctx(), { roles: ["ed"] });

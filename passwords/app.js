@@ -806,10 +806,11 @@ function enterFirstUse(o) {
   form.addEventListener("submit", (e) => { e.preventDefault(); firstUseGo(); });
   if (!isTouch()) $("fuEd").focus();
 }
-async function firstUseTry() {
+// leave: save without the extra ED accounts still refusing (the dialog's "Save without")
+async function firstUseTry(leave = false) {
   const typed = { ed: val("fuEd"), guest: val("fuGuest") };
   const res = await C.firstUse({ auth: S.adapter, store: S.store, guard: S.guard, mainValue: S.mainValue, expectGen: FU.expectGen }, typed,
-    { overrides: FU.overrides, proven: FU.proven });
+    { overrides: FU.overrides, proven: FU.proven, leave });
   FU.proven = res.proven || FU.proven;
   return res;
 }
@@ -819,7 +820,7 @@ async function firstUseGo() {
   let res = null;
   try { res = await firstUseTry(); } catch (e) { res = { thrown: e }; }
   btn.disabled = false;
-  if (res.outcome === "refused") return askFirstUse(res.keys[0]);
+  if (res.outcome === "refused") return askFirstUse(res.keys);
   return firstUseDone(res);
 }
 // what first use came to, shown on its form (or the main view once saved)
@@ -844,16 +845,27 @@ async function firstUseDone(res) {
   const r = Object.keys(res.differ)[0];
   if (r) openChange(r, C.differText(r, res.differ[r]));
 }
-// first use: an account didn't take the typed value; ask for the one it uses
-function askFirstUse(firstKey) {
+// first use: an account didn't take the typed value; ask for the one it uses.
+// keys: every account still not known; when only extra ED accounts are left, the
+// dialog can save without them (they are left behind, break-it v2)
+function askFirstUse(firstKeys) {
   let after = null;
-  const paint = (c, key) => {
+  const paint = (c, keys) => {
+    const key = keys[0];
     const a = C.ACCOUNTS.find((x) => x.key === key), w = C.ROLE_WORD[a.role], tool = usedBy(key);
+    const leave = C.firstUseCanLeave(keys) ? [{ label: C.firstUseLeaveLabel(keys), kind: "tinted", run: async (x, b) => {
+      b.disabled = true; showBusy("Saving...");
+      let res;
+      try { res = await firstUseTry(true); } catch (e) { res = { thrown: e }; }
+      b.disabled = false;
+      if (res.outcome === "refused") return paint(x, res.keys);
+      after = res; x.close(null);
+    } }] : [];
     c.step({ title: `The ${w} password in use`, html: `${msgLine}
-        <p>${h(`${C.accountName(key)} doesn't accept that ${w} password. Type the one it uses.`)}</p>
+        <p>${h(C.firstUseAskText(key, keys))}</p>
         ${field("pwTyped", `${w} password used by ${tool}`)}`,
       wire: wireShow,
-      buttons: [{ label: "Cancel", kind: "tinted", run: (x) => x.close(null) },
+      buttons: [{ label: "Cancel", kind: "tinted", run: (x) => x.close(null) }, ...leave,
         { label: "Check", kind: "filled", run: async (x, b) => {
           const typed = val("pwTyped");
           if (!typed) return showErr(["Type the password."], "pwTyped");
@@ -868,11 +880,11 @@ function askFirstUse(firstKey) {
             if (before === undefined) delete FU.overrides[key]; else FU.overrides[key] = before;
             return showErr([C.TEXT.typedWrong], "pwTyped");
           }
-          if (res.outcome === "refused") return paint(x, res.keys[0]);
+          if (res.outcome === "refused") return paint(x, res.keys);
           after = res; x.close(null);
         } }] });
   };
-  flowDialog((c) => paint(c, firstKey), { onClose: () => {
+  flowDialog((c) => paint(c, firstKeys), { onClose: () => {
     if (after) firstUseDone(after);
     else { const e = $("fuErr"); if (e) { e.textContent = ""; e.className = "pw-msg"; } }   // cancelled: no "Checking..." left (round 1 m6)
   } });
