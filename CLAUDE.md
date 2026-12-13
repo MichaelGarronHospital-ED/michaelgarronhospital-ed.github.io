@@ -151,7 +151,10 @@ README "Passwords page" explains it for people. The dashboard gear (`index.html`
   it): `sortOut` returns "differ" instead, so the change asks it the saved value (break-it
   v2: both own accounts reset to the SAME value, saving it stranded all 39 on the old
   one) and no pool account took the typed value; when some did, the reset reached the pool
-  and the odd ones are left behind as before. First use and recovery (`firstUse`) are
+  and the odd ones are left behind as before. In `checkTyped` a switched-off pool account
+  (`tryOne` answers "disabled", pool only) is left behind too, never "error" (break-it v2
+  round 5: it made "Type the one in use" say "No connection" on every press, so Change
+  stayed off; `tests/unit/review9.test.mjs`). First use and recovery (`firstUse`) are
   decided by the own accounts too: a pool account paused or switched off is left behind
   (`left`); one that refuses is still asked about in the dialog (its answer may cover
   the rest), which then offers "Save without it/them" (`leave`, `firstUseCanLeave`), so

@@ -884,13 +884,15 @@ export async function checkTyped({ auth, session, guard }, role, key, typed, { s
     if (acct.main) return v === session.mainValue ? "ok" : "refused";
     let s = null;
     try { s = await ad.open(acct, v); return "ok"; }
-    catch (e) { return isRefusal(e) ? "refused" : whyOf(e) === "throttled" ? "throttled" : "error"; }
+    // a switched-off pool account answers "disabled": it is left behind like one
+    // that refuses (R1/R2), never "No connection" (break-it v2, round 5)
+    catch (e) { const w = whyOf(e); return isRefusal(e) ? "refused" : w === "throttled" ? "throttled" : w === "disabled" && acct.n ? "disabled" : "error"; }
     finally { if (s) await ad.close(s); }
   };
   if (guard && guard.throttled) return { outcome: "throttled", known: k };   // this device looks paused: nothing sent
   if (guard) guard.forget(key);      // a person typed it
   const first = await tryOne(a, typed);
-  if (first !== "ok") return { outcome: first, known: k, key };
+  if (first !== "ok") return { outcome: first === "disabled" ? "error" : first, known: k, key };
   k[key] = typed;
   const unknown = [];
   // the own accounts first: a pool account is sent the saved value only once one

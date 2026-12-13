@@ -231,7 +231,9 @@ once and is left behind. That is two wrong tries for that account, the most one 
   copy changes, so it doesn't ask them again on each open. After the repair, press
   **Check it again** (or **Check them again**). When **Type the one in use** finds an
   account left behind on the password typed there, the change asks it that password and
-  changes it like the rest; it is not left behind for having refused the saved one.
+  changes it like the rest; it is not left behind for having refused the saved one. An
+  extra account that is switched off never stops **Type the one in use**: it is left
+  behind there too, and the ED row keeps naming it.
 - **A change that meets an extra account that is left behind, paused by Firebase or
   switched off** changes every other account and names it ("left behind"). The change
   stays open, and it can't be cancelled. **Finish the change** tries each such account
