@@ -136,6 +136,9 @@ README "Passwords page" explains it for people. The dashboard gear (`index.html`
   so a stale saved value reaches zero pool accounts; a pool refusal goes to `left`, never
   `stale`, and never turns Change off. The page remembers left keys per vault gen in
   localStorage `ed_pw_left` (`{ gen, keys }`, keys only); "Check it again" forgets them.
+  A remembered key means "refused the saved value": `preflight` skips it only when the
+  saved value is what it would be sent; one the stale flow found on another value (`from`)
+  is asked that value (break-it v2: skipping it left all 39 on a value being retired).
   The quiet check asks no pool account while its role has a pending change. `preflight`
   marks a pool account `unasked` when no own account took the saved value (both on
   `from` values); `changePassword` never skips those (break-it v2: it left all 39 behind),

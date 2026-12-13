@@ -225,7 +225,9 @@ asked.
   makes the row out of date and never turns Change off. The page remembers which accounts
   were left behind (only which ones, never a password) on that browser until the saved
   copy changes, so it doesn't ask them again on each open. After the repair, press
-  **Check it again** (or **Check them again**).
+  **Check it again** (or **Check them again**). When **Type the one in use** finds an
+  account left behind on the password typed there, the change asks it that password and
+  changes it like the rest; it is not left behind for having refused the saved one.
 - **A change that meets an extra account that is left behind, paused by Firebase or
   switched off** changes every other account and names it ("left behind"). The change
   stays open, and it can't be cancelled. **Finish the change** tries each such account

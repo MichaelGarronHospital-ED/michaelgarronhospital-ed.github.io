@@ -189,7 +189,8 @@ const leftWhy = (e) => (isThrottle(e) ? "throttled" : isDisabled(e) ? "disabled"
 // one that doesn't take its value. A pool account is asked only once an own
 // account of its role took the saved value here; one that refuses, is paused
 // or switched off is left behind (left), as is one the page already knows was
-// left behind (known: keys). One not asked because no own account took the
+// left behind (known: keys) unless a value other than the saved one was found
+// for it (overrides: it is asked that one). One not asked because no own account took the
 // saved value (both were on other values) is listed as "unasked": the change
 // still asks it, after voting ed@ (changePassword).
 // -> { ok, results: [{ key, ok, why }], left: [{ key, why }] }
@@ -197,7 +198,10 @@ export async function preflight(auth, roles, current, overrides = {}, skip = [],
   const results = [], left = [], took = new Set();
   for (const a of ownFirst(checkAccountsFor(roles, skip))) {
     const v = currentFor(a, current, overrides);
-    if (a.n && known.includes(a.key)) { left.push({ key: a.key, why: "refused" }); continue; }
+    // known left behind means it refused the saved value: skip it only when
+    // that is what it would be sent. One found since on another value (the
+    // stale flow's from) is asked that value (break-it v2: 39 left on it)
+    if (a.n && known.includes(a.key) && v === current[a.role]) { left.push({ key: a.key, why: "refused" }); continue; }
     if (a.n && v === current[a.role] && !took.has(a.role)) { left.push({ key: a.key, why: "unasked" }); continue; }
     let s = null;
     try {

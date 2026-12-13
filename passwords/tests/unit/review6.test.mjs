@@ -60,3 +60,40 @@ test("both own ED accounts on other values and one pool account on neither: only
   assert.deepEqual(s.session.content.pending.skipped, ["voting:ed-6"]);
   for (const k of POOL) assert.equal(s.passwords[k], k === "voting:ed-6" ? "invented-ed-other-63" : NEXT.ed, k);
 });
+
+// Finding 2: an outside reset moved only Motion Voting (ed@ and the pool) to X;
+// hiring's ED account is still on the saved value. Check of the row leaves the
+// pool behind (it refuses the saved value), then the Admin types X for ed@ and
+// the role's accounts differ. The change must ask the pool the value it was
+// found on (X), not skip it as "left behind": skipping left 39 of 40 accounts
+// on X, the value the Admin may mean to retire, with only a repair script to
+// fix it. The same after a reload, when the page passes its remembered keys.
+test("pool left behind on the saved value, then found on a typed value: the change asks it that value and changes it", async () => {
+  const s = await seeded();
+  s.passwords["voting:ed"] = X;
+  for (const k of POOL) s.passwords[k] = X;
+  const q = await quietCheck(s.ctx(), { roles: ["ed"] });
+  assert.deepEqual(q.stale, { ed: ["voting:ed"] });
+  assert.deepEqual([...q.left.ed].sort(), [...POOL].sort());
+  const status = Object.fromEntries(q.results.map((x) => [x.key, x.ok ? "ok" : x.why]));
+  const t = await checkTyped(s.ctx(), "ed", "voting:ed", X, { status });
+  assert.equal(t.outcome, "differ");
+  assert.equal(t.from["voting:ed"], X);
+  for (const k of POOL) assert.equal(t.from[k], X, k);
+  for (const k of Object.keys(s.wrong)) delete s.wrong[k];
+  const r = await changePassword(s.ctx(), "ed", NEXT.ed, { from: t.from, left: q.left.ed });
+  assert.equal(r.ok, true, JSON.stringify({ stage: r.stage, left: r.left && r.left.length }));
+  for (const k of ["voting:ed", "hiring:committee", ...POOL]) assert.equal(s.passwords[k], NEXT.ed, k);
+  assert.equal(POOL.reduce((n, k) => n + (s.wrong[k] || 0), 0), 0, "a pool account was sent a value it doesn't take");
+  assert.equal(s.session.content.pending, null);
+});
+
+test("a pool account the page knows was left behind, with no other value found for it, is still not asked", async () => {
+  const s = await seeded();
+  s.passwords["voting:ed-4"] = "invented-ed-other-77";
+  const r = await changePassword(s.ctx(), "ed", NEXT.ed, { left: ["voting:ed-4"] });
+  assert.equal(r.stage, "partial");
+  assert.deepEqual(r.left, [{ key: "voting:ed-4", why: "refused" }]);
+  assert.equal(s.wrong["voting:ed-4"] || 0, 0);
+  assert.equal(s.passwords["voting:ed-4"], "invented-ed-other-77");
+});
