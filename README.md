@@ -233,7 +233,11 @@ once and is left behind. That is two wrong tries for that account, the most one 
   account left behind on the password typed there, the change asks it that password and
   changes it like the rest; it is not left behind for having refused the saved one. An
   extra account that is switched off never stops **Type the one in use**: it is left
-  behind there too, and the ED row keeps naming it.
+  behind there too, and the ED row keeps naming it. **Type the one in use** asks the
+  extra accounts nothing until the password of both `ed@` and Physician Hiring's account
+  is known (when it asks for the second one, the extra accounts wait), and then tries each
+  extra account on the password `ed@` was found on first. It never sends an extra account
+  a password that account already refused on this page, however often it is pressed.
 - **A change that meets an extra account that is left behind, paused by Firebase or
   switched off** changes every other account and names it ("left behind"). The change
   stays open, and it can't be cancelled. **Finish the change** tries each such account

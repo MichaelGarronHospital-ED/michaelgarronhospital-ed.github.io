@@ -882,6 +882,9 @@ export async function checkTyped({ auth, session, guard }, role, key, typed, { s
   const ad = guarded(auth, guard);
   const tryOne = async (acct, v) => {
     if (acct.main) return v === session.mainValue ? "ok" : "refused";
+    // a pool account is never sent a value it refused in this tab (as preflight
+    // and applyChange: break-it v2 round 6, each press sent all 39 again)
+    if (acct.n && guard && guard.refusedBefore(acct.key, v)) return "refused";
     let s = null;
     try { s = await ad.open(acct, v); return "ok"; }
     // a switched-off pool account answers "disabled": it is left behind like one
@@ -895,6 +898,13 @@ export async function checkTyped({ auth, session, guard }, role, key, typed, { s
   if (first !== "ok") return { outcome: first === "disabled" ? "error" : first, known: k, key };
   k[key] = typed;
   const unknown = [];
+  // the values (other than the saved one) the own accounts were found on, the
+  // pool account's own project first, then the typed one
+  const poolTries = (b) => {
+    const own = Object.keys(k).filter((x) => !isPool(x) && byKey(x) && !byKey(x).main)
+      .sort((x, y) => (byKey(y).project === b.project) - (byKey(x).project === b.project) || (y === key) - (x === key));
+    return [...new Set(own.map((x) => k[x]))].filter((v) => v !== c.roles[role]);
+  };
   // the own accounts first: a pool account is sent the saved value only once one
   // of them took it, and one that takes neither is left behind (named by the
   // quiet check the page runs again right after saving), never a dialog of its own
@@ -902,9 +912,19 @@ export async function checkTyped({ auth, session, guard }, role, key, typed, { s
     if (b.key in k) continue;
     if (b.main) { k[b.key] = session.mainValue; continue; }
     if (status[b.key] === "ok") { k[b.key] = c.roles[role]; continue; }
-    // refused (or not checked yet): try the typed value once
-    const t = await tryOne(b, typed);
-    if (t === "ok") { k[b.key] = typed; continue; }
+    // the pool only once every own account is known: its answers would be
+    // thrown away with "need-more", and asked again on the next press (round 6)
+    if (b.n && unknown.length) break;
+    // refused (or not checked yet): try the typed value once; a pool account
+    // also each other value an own account was found on, its own project's
+    // first (the next press of a "need-more" types another own account's value)
+    let t = "refused";
+    for (const v of b.n ? poolTries(b) : [typed]) {
+      t = await tryOne(b, v);
+      if (t === "ok") { k[b.key] = v; break; }
+      if (t !== "refused") break;
+    }
+    if (t === "ok") continue;
     if (t === "error") return { outcome: t, known: k, key: b.key };
     if (b.n) {
       if (t === "refused" && status[b.key] !== "refused") {

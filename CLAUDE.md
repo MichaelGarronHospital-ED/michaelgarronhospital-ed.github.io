@@ -154,7 +154,12 @@ README "Passwords page" explains it for people. The dashboard gear (`index.html`
   and the odd ones are left behind as before. In `checkTyped` a switched-off pool account
   (`tryOne` answers "disabled", pool only) is left behind too, never "error" (break-it v2
   round 5: it made "Type the one in use" say "No connection" on every press, so Change
-  stayed off; `tests/unit/review9.test.mjs`). First use and recovery (`firstUse`) are
+  stayed off; `tests/unit/review9.test.mjs`). `checkTyped` asks no pool account while an
+  own account is unknown ("need-more": the answers were thrown away and every press sent
+  all 39 again), then tries each pool account on the values the own accounts were found on
+  (its project's own account first, never the saved one: that stays the old second try),
+  and never sends one a value `guard.refusedBefore` has (break-it v2 round 6,
+  `tests/unit/review10.test.mjs`). First use and recovery (`firstUse`) are
   decided by the own accounts too: a pool account paused or switched off is left behind
   (`left`); one that refuses is still asked about in the dialog (its answer may cover
   the rest), which then offers "Save without it/them" (`leave`, `firstUseCanLeave`), so
