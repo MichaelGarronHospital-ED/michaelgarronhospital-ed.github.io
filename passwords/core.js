@@ -189,7 +189,10 @@ const leftWhy = (e) => (isThrottle(e) ? "throttled" : isDisabled(e) ? "disabled"
 // one that doesn't take its value. A pool account is asked only once an own
 // account of its role took the saved value here; one that refuses, is paused
 // or switched off is left behind (left), as is one the page already knows was
-// left behind (known: keys). -> { ok, results: [{ key, ok, why }], left: [{ key, why }] }
+// left behind (known: keys). One not asked because no own account took the
+// saved value (both were on other values) is listed as "unasked": the change
+// still asks it, after voting ed@ (changePassword).
+// -> { ok, results: [{ key, ok, why }], left: [{ key, why }] }
 export async function preflight(auth, roles, current, overrides = {}, skip = [], known = []) {
   const results = [], left = [], took = new Set();
   for (const a of ownFirst(checkAccountsFor(roles, skip))) {
@@ -744,9 +747,14 @@ export async function changePassword(ctx, role, value, { from = {}, known = {}, 
     return { ok: false, stage: "check", results: pre.results };
   }
   await startChange(ctx, role, value, from);
-  const r = await runChange(ctx, { skipNow: pre.left.map((x) => x.key) });
+  // Check didn't send the saved value to a pool account no own account took it
+  // from ("unasked": both own accounts were on other values). That is not left
+  // behind: the change asks it after voting ed@ took its value, like the rest
+  // (break-it v2: skipping it left all 39 behind as "changed outside").
+  const leftNow = pre.left.filter((x) => x.why !== "unasked");
+  const r = await runChange(ctx, { skipNow: leftNow.map((x) => x.key) });
   // the partial step names every account left behind, Check's too
-  return r.stage === "partial" ? { ...r, left: [...pre.left, ...r.left] } : r;
+  return r.stage === "partial" ? { ...r, left: [...leftNow, ...r.left] } : r;
 }
 
 // Finish the change: pending.next from the vault, nothing typed (except the
@@ -1223,7 +1231,7 @@ export function partialText(left = []) {
   const say = (keys, why) => { if (keys.length) out.push(`${poolNames(keys)} ${keys.length === 1 ? "was" : "were"} left behind: ${why(keys.length === 1)}`); };
   say(of("throttled"), (one) => `Firebase paused ${one ? "it" : "them"} after too many wrong passwords. Press Finish the change in about 5 minutes.`);
   say(of("disabled"), (one) => `${one ? "it is" : "they are"} switched off. Switch ${one ? "it" : "them"} on in the Firebase console (${consoleWhere(byKey(of("disabled")[0]))}), then press Finish the change.`);
-  say([...of("refused"), ...of("unasked")], (one) => `${one ? "it was" : "they were"} changed outside this page. Repair: add-ed-accounts.py --apply --from-file with the new ED password, see RUNBOOK, then press Finish the change.`);
+  say(of("refused"), (one) => `${one ? "it was" : "they were"} changed outside this page. Repair: add-ed-accounts.py --apply --from-file with the new ED password, see RUNBOOK, then press Finish the change.`);
   out.push(`Every other account has the new password. To stop waiting, finish without ${left.length === 1 ? "it" : "them"}: the new password is saved here and ${left.length === 1 ? "it stays" : "they stay"} named on the ED row until repaired.`);
   return out.join(" ");
 }
