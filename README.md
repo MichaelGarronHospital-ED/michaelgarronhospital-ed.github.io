@@ -211,8 +211,44 @@ since voting-17, forty since voting-20, so one phone's wrong passwords pause onl
 them). The page sets and checks all forty; a message about one of them names it ("Motion Voting's ED account 3"). If one is
 missing, the workspace script `add-ed-accounts.py --apply` makes or repairs it.
 
-- **Keep the page open until it says Done.** A computer warns before closing the page
-  while a change runs; iPhone Safari does not show that warning.
+**Only the ED password's own two accounts decide whether the saved ED password is still
+in use:** Motion Voting's `ed@` and Physician Hiring's. The thirty-nine extra accounts
+(`ed-1@` to `ed-39@`) are checked last, and are sent the saved password only after one of
+those two took it in the same check. So a saved ED password that is out of date reaches
+none of the thirty-nine: if an own account refuses it, the row names that account and asks
+for the password in use, as for any other password; if neither answers, nothing more is
+asked.
+
+- **An extra account that refuses the saved ED password is "left behind"**: the ED row
+  names it ("Motion Voting's ED account 3 does not take the saved password ...", with the
+  repair: `add-ed-accounts.py --apply --from-file`, see the workspace RUNBOOK). It never
+  makes the row out of date and never turns Change off. The page remembers which accounts
+  were left behind (only which ones, never a password) on that browser until the saved
+  copy changes, so it doesn't ask them again on each open. After the repair, press
+  **Check it again** (or **Check them again**).
+- **A change that meets an extra account that is left behind, paused by Firebase or
+  switched off** changes every other account and names it ("left behind"). The change
+  stays open, and it can't be cancelled. **Finish the change** tries each such account
+  once: the new password (once per press), then the old one only if that account has not
+  refused it on this page already, so never more than two wrong tries per account per
+  press. Meanwhile Show and Copy give the new password. **Finish without it** (or
+  **without them**) saves the new password and ends the change; the ED row then names the
+  account left behind. A lost connection, this device being paused, or a problem with
+  Motion Voting's `ed@` or Physician Hiring's account still stops the change, as before.
+- **Keep the screen on and the page in front until it says Done** (an ED change takes
+  about 3 minutes). The page asks the browser to keep the screen on while a change runs.
+  A computer warns before closing the page while a change runs; iPhone Safari does not
+  show that warning.
+- **A new password** uses plain characters only: letters, numbers, single spaces and
+  plain keyboard symbols, with no quotes, `--` or `...` (those change when a password is
+  texted or copied from Notes or Word). At least 6 characters, as before.
+- **Wrong Admin passwords at sign-in:** after each set of 3 wrong tries the page waits
+  longer: 30 seconds, then 2 minutes, then 10 minutes (it starts over an hour after the
+  last wrong try or wait). A password just refused is not sent again for a minute. Wrong
+  tries also pause the Patient Hub statistics page, which uses the same account.
+- **Paused accounts:** Firebase pauses an account after too many wrong passwords. Paused
+  extra ED accounts don't count toward "this device is paused"; when three in a row are
+  paused, the page asks one own account once to tell which it is.
 - **If a change stops part way** (a closed tab, a lost connection): open the page on any
   device and press **Finish the change**. It first shows what it sets the password to
   (hidden until Show), so a change nobody here started can be spotted. Nothing needs

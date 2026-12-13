@@ -128,6 +128,30 @@ README "Passwords page" explains it for people. The dashboard gear (`index.html`
   a change (the dialog makes the header inert; `running` is checked too). Messages about
   sessions say "logged out"; code names (`signOut`, `"signed-out"`) stay. Tests: page.test.mjs
   (words and button) and flow 12b.
+- **The ED pool (break-it, rebuilt Dec 2026, `?v=11`).** Motion Voting's `ed-1@` to
+  `ed-39@` (`a.n` in `config.js`, `isPool`) never decide whether a saved value is in use:
+  only the role's own accounts do (`voting:ed`, `hiring:committee`). The checks
+  (`quietCheck`, `preflight`, `checkTyped`) take own accounts first (`ownFirst`) and send a
+  pool account the saved value only after an own account of the role took it in that run,
+  so a stale saved value reaches zero pool accounts; a pool refusal goes to `left`, never
+  `stale`, and never turns Change off. The page remembers left keys per vault gen in
+  localStorage `ed_pw_left` (`{ gen, keys }`, keys only); "Check it again" forgets them.
+  The quiet check asks no pool account while its role has a pending change. During a
+  change (`applyChange`) a pool account that refuses, is paused or switched off goes to
+  `pending.skipped` and the run goes on (stage `partial`); a network error, the device
+  stop or any own-account problem still stops it. Finish sends a skipped account the new
+  value once per press, then the old one only if not refused in this tab (`guard`), so at
+  most two wrong tries per press. `canCancel` is false while anything is skipped;
+  `finishWithout` saves the new value when only skipped pool accounts are left
+  (`canLeaveBehind`), and `shownValue` gives the new value meanwhile. Paused pool accounts
+  never count toward the device stop; three in a row trigger one probe sign-in to an own
+  account with the value it took in this tab (`guarded`, `probe`). There is no random
+  probe and no count: keep it that way (twelve review rounds broke the old one;
+  `tests/unit/review5.test.mjs`).
+- Gate: 3 wrong tries wait 30 s, then 2 min, then 10 min (`GATE_WAITS`, reset after an hour);
+  a value refused on this page load is held back for a minute (`makeGate`). A new
+  password must pass `plainChars` (current values are never checked for it); the minimum
+  length stays 6 (Alvin's decision). A change holds a screen wake lock (`keepAwake`).
 - Content policy is in `passwords.html` (B.6.1, a test pins it): no inline script, no
   inline style, no `style=` or `on...=` attribute, even inside JS strings. Every `?v=` in
   `passwords/` and `passwords.html` is equal; bump them together.
