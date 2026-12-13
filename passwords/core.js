@@ -349,11 +349,16 @@ export function halfDoneText(roles, done) {
 // sign-in to an own account of the role (Physician Hiring's first) with the
 // value it took earlier in this tab (guarded). If that one is paused too, this
 // device is paused and every check stops; if it answers, the pool accounts are
-// only named. With no value known for any own account, it stops as before.
+// only named. A value an own account refused since it took it is never sent
+// (break-it v2 round 4: it went again on every three paused pool accounts, and
+// a check refused it unasked and stopped the device); when every value known
+// was refused like that, there is no probe and the pool accounts are only
+// named. With no value ever known for any own account, it stops as before.
 export const PAUSE_MS = 5 * 60000, STOP_MS = 15 * 60000;
 export function makeGuard({ now = () => Date.now() } = {}) {
   const refused = new Map();   // account key -> Set of refused values (memory only)
   const took = new Map();      // account key -> the value it last took in this tab (memory only; the probe)
+  const outdated = new Set();  // own accounts that refused the value they took (the probe has nothing to send them)
   const paused = new Map();    // account key -> until (ms)
   const row = new Map();       // own account key -> when paused, since the last other answer
   let poolRow = 0;             // pool accounts paused since the last other answer
@@ -377,10 +382,15 @@ export function makeGuard({ now = () => Date.now() } = {}) {
     answered: () => { row.clear(); poolRow = 0; },
     lastTook: (key) => took.get(key),
     refusedBefore: (key, v) => !!(refused.get(key) && refused.get(key).has(v)),
-    noteRefused: (key, v) => { if (!refused.has(key)) refused.set(key, new Set()); refused.get(key).add(v); },
-    accepted: (key, v) => { if (refused.has(key)) refused.get(key).delete(v); took.set(key, v); },
+    noteRefused: (key, v) => {
+      if (!refused.has(key)) refused.set(key, new Set());
+      refused.get(key).add(v);
+      if (took.get(key) === v) { took.delete(key); outdated.add(key); }
+    },
+    accepted: (key, v) => { if (refused.has(key)) refused.get(key).delete(v); took.set(key, v); outdated.delete(key); },
+    tookOutdated: (key) => outdated.has(key),
     forget: (key) => { refused.delete(key); },
-    clear() { refused.clear(); took.clear(); paused.clear(); row.clear(); poolRow = 0; stopUntil = 0; },
+    clear() { refused.clear(); took.clear(); outdated.clear(); paused.clear(); row.clear(); poolRow = 0; stopUntil = 0; },
   };
 }
 
@@ -412,11 +422,15 @@ export function guarded(auth, guard, { skipKnown = false } = {}) {
     async close(s) { if (s) await auth.close(s.inner); },
   };
   // one sign-in to an own account of the role, Physician Hiring's first, with
-  // the value it took in this tab; a pause there is this device (notePaused)
+  // the value it took in this tab and has not refused since; a pause there is
+  // this device (notePaused)
   async function probe(role) {
-    const b = accountsFor([role]).filter((x) => !x.n && !x.main && !guard.isPaused(x.key) && guard.lastTook(x.key) !== undefined)
+    const own = accountsFor([role]).filter((x) => !x.n && !x.main && !guard.isPaused(x.key));
+    const b = own.filter((x) => guard.lastTook(x.key) !== undefined && !guard.refusedBefore(x.key, guard.lastTook(x.key)))
       .sort((x, y) => (y.project === "hiring") - (x.project === "hiring"))[0];
-    if (!b) { guard.probeFailed(); return; }
+    // nothing it may send: every value known was refused since (an answer,
+    // not a pause), so the pool accounts are only named; none ever known: stop
+    if (!b) { if (!own.some((x) => guard.tookOutdated(x.key))) guard.probeFailed(); return; }
     let s = null;
     guard.probing = true;
     try { s = await ad.open(b, guard.lastTook(b.key)); } catch { /* the guard noted the answer */ }
@@ -581,7 +595,9 @@ export function expectedFor(content, a) {
 // only once an own account of its role took it in this check, and never while
 // a change of its role is pending (Finish deals with those). One that refuses
 // it is left behind (left), as is one in left (keys the page remembers from
-// an earlier check of this same saved copy: not asked again).
+// an earlier check of this same saved copy: not asked again), and so is one
+// that is switched off (break-it v2 round 4: one a change left behind that
+// way was named nowhere after Finish without it, still on the old value).
 export async function quietCheck({ auth, session, guard }, { onResult = () => {}, roles = ROLES, left = [] } = {}) {
   const content = session.content;
   const ad = guarded(auth, guard, { skipKnown: true });
@@ -592,7 +608,7 @@ export async function quietCheck({ auth, session, guard }, { onResult = () => {}
     if (!r.ok && r.why === "refused") {
       if (r.finishing) out.finishing.push(r.key);
       else { const to = isPool(r.key) ? out.left : out.stale; (to[r.role] = to[r.role] || []).push(r.key); }
-    }
+    } else if (!r.ok && r.why === "disabled" && isPool(r.key) && !r.finishing) (out.left[r.role] = out.left[r.role] || []).push(r.key);
     onResult(r);
   };
   for (const a of ownFirst(ACCOUNTS.filter((x) => roles.includes(x.role)))) {
@@ -1258,7 +1274,7 @@ function poolNames(keys) {
 // never make the row out of date and never switch Change off.
 export function leftText(keys) {
   const one = keys.length === 1;
-  return `${poolNames(keys)} ${one ? "does" : "do"} not take the saved password: ${one ? "it was" : "they were"} changed outside this page, or a change left ${one ? "it" : "them"} behind. Repair: add-ed-accounts.py --apply --from-file, see RUNBOOK. Then press ${leftButton(keys)}.`;
+  return `${poolNames(keys)} ${one ? "does" : "do"} not take the saved password: ${one ? "it was" : "they were"} changed outside this page or switched off, or a change left ${one ? "it" : "them"} behind. Repair: add-ed-accounts.py --apply --from-file (it also switches an account back on), see RUNBOOK. Then press ${leftButton(keys)}.`;
 }
 export const leftButton = (keys) => (keys.length === 1 ? "Check it again" : "Check them again");
 // A change that left pool accounts behind (stage "partial"). left: [{ key, why }]

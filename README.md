@@ -222,9 +222,10 @@ other passwords (with **Type the one in use**), each of the thirty-nine is sent 
 password once, after `ed@`; one that is on yet another password then also gets the new one
 once and is left behind. That is two wrong tries for that account, the most one press sends.
 
-- **An extra account that refuses the saved ED password is "left behind"**: the ED row
-  names it ("Motion Voting's ED account 3 does not take the saved password ...", with the
-  repair: `add-ed-accounts.py --apply --from-file`, see the workspace RUNBOOK). It never
+- **An extra account that refuses the saved ED password, or is switched off, is "left
+  behind"**: the ED row names it ("Motion Voting's ED account 3 does not take the saved
+  password ...", with the repair: `add-ed-accounts.py --apply --from-file`, which also
+  switches it back on; see the workspace RUNBOOK). It never
   makes the row out of date and never turns Change off. The page remembers which accounts
   were left behind (only which ones, never a password) on that browser until the saved
   copy changes, so it doesn't ask them again on each open. After the repair, press
@@ -269,7 +270,10 @@ once and is left behind. That is two wrong tries for that account, the most one 
   tries also pause the Patient Hub statistics page, which uses the same account.
 - **Paused accounts:** Firebase pauses an account after too many wrong passwords. Paused
   extra ED accounts don't count toward "this device is paused"; when three in a row are
-  paused, the page asks one own account once to tell which it is.
+  paused, the page asks one own account once to tell which it is, with the password it
+  took on this page, never one it refused since. When the page knows no such password,
+  because each one it knew was refused since, it asks none and only names the paused
+  accounts.
 - **If a change stops part way** (a closed tab, a lost connection): open the page on any
   device and press **Finish the change**. It first shows what it sets the password to
   (hidden until Show), so a change nobody here started can be spotted. Nothing needs

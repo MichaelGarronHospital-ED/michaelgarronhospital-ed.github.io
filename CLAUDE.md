@@ -166,7 +166,8 @@ README "Passwords page" explains it for people. The dashboard gear (`index.html`
   `finishWithout` saves the new value when only skipped pool accounts are left
   (`canLeaveBehind`), and `shownValue` gives the new value meanwhile. Paused pool accounts
   never count toward the device stop; three in a row trigger one probe sign-in to an own
-  account with the value it took in this tab (`guarded`, `probe`). There is no random
+  account with the value it took in this tab, never one it refused since (`guarded`,
+  `probe`; if every value known was refused, no probe and no stop). There is no random
   probe and no count: keep it that way (twelve review rounds broke the old one;
   `tests/unit/review5.test.mjs`).
 - Gate: 3 wrong tries wait 30 s, then 2 min, then 10 min (`GATE_WAITS`, reset after an hour);

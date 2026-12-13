@@ -83,7 +83,7 @@ test("pool accounts changed outside the page are left behind: named, never stale
   assert.deepEqual(q.stale, {});
   assert.deepEqual(q.left, { ed: ["voting:ed-3", "voting:ed-7"] });
   assert.equal(blockedBy(s.session.content, "ed"), null, "Change stays on");
-  assert.equal(leftText(q.left.ed), "Motion Voting's ED accounts 3 and 7 do not take the saved password: they were changed outside this page, or a change left them behind. Repair: add-ed-accounts.py --apply --from-file, see RUNBOOK. Then press Check them again.");
+  assert.equal(leftText(q.left.ed), "Motion Voting's ED accounts 3 and 7 do not take the saved password: they were changed outside this page or switched off, or a change left them behind. Repair: add-ed-accounts.py --apply --from-file (it also switches an account back on), see RUNBOOK. Then press Check them again.");
   assert.equal(leftButton(["voting:ed-3"]), "Check it again");
   // the page remembers them (keys only) and passes them in: not asked again
   s.reset();
