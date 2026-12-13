@@ -400,6 +400,17 @@ for (const kind of H.browsersToRun()) {
       await H.dialogClick(p, "Close");
       assert.equal(await H.rowButton(p, "ed", "cancel").count(), 0, "Cancel offered after accounts changed");
       for (const k of H.keysOf("ed")) assert.equal(await H.accepts(k, V.ed2), k !== "voting:ed-3", k);
+      // while it is partial, Show and Copy give the new password (break-it v2)
+      await H.rowButton(p, "ed", "show").click();
+      assert.equal(await valueOf(p, "ed"), V.ed2);
+      await H.rowButton(p, "ed", "show").click();
+      await p.evaluate(() => getSelection().removeAllRanges());
+      await H.rowButton(p, "ed", "copy").click();
+      await p.waitForFunction(() => document.querySelector('#row-ed button[data-act="copy"]').textContent === "Copied"
+        || String(getSelection()).length > 0, null, { timeout: 5000 });
+      if ((await H.rowButton(p, "ed", "copy").textContent()) === "Copied") {
+        if (kind === "chromium") assert.equal(await p.evaluate(() => navigator.clipboard.readText()), V.ed2);
+      } else assert.equal(await p.evaluate(() => String(getSelection())), V.ed2, "blocked copy: not the new one");
       await H.rowButton(p, "ed", "without").click();
       await H.waitDialog(p, "Finish without it");
       await H.dialogClick(p, "Finish without it");
@@ -471,6 +482,30 @@ for (const kind of H.browsersToRun()) {
       await p.evaluate(() => window.__setHidden(true));
       await p.clock.fastForward("05:10");
       await p.waitForFunction((t) => document.querySelector("#gerr") && document.querySelector("#gerr").textContent === t, TEXT.hiddenOut, { timeout: 30000 });
+      await finish(p);
+    });
+
+    it("12c gate: a value refused a moment ago is held back: not sent again, and not counted toward the wait (F253)", T, async () => {
+      await H.reset(); await H.seedVault(CUR);
+      const p = await open();
+      const sent = () => p.__log.auth.filter((x) => x.op === "signInWithPassword" && x.email === ADMIN).length;
+      const ready = () => p.waitForFunction(() => document.querySelector("#gbtn").textContent === "Enter" && !document.querySelector("#gbtn").disabled);
+      await H.signIn(p, V.wrong[0]);
+      await waitGate(p, /Incorrect password/);
+      await ready();
+      const n = sent();
+      assert.ok(n >= 1);
+      // the same value again (a browser filling in a saved wrong password)
+      await H.signIn(p, V.wrong[0]);
+      await p.waitForFunction((t) => document.querySelector("#gerr").textContent === t, TEXT.gateRepeat, { timeout: 30000 });
+      assert.equal(sent(), n, "a held value was sent again");
+      // one more different wrong value: the second counted, so no wait yet
+      await H.signIn(p, V.wrong[1]);
+      await p.waitForFunction((t) => document.querySelector("#gerr").textContent === t, gateWrongText(0), { timeout: 30000 });
+      await ready();
+      assert.equal(await p.isDisabled("#gbtn"), false, "the held value counted toward the wait");
+      await H.signIn(p, V.lead);
+      await H.onMain(p);
       await finish(p);
     });
 
