@@ -258,8 +258,9 @@ once and is left behind. That is two wrong tries for that account, the most one 
   password") instead of saving it, since the extra accounts may still have the old one.
 - **First use, or a new saved copy:** only `ed@` and Physician Hiring's account must take
   the ED password typed. An extra account that is paused or switched off is left behind.
-  One that takes none of the passwords is asked about ("Type the one it uses"), and the
-  same dialog offers **Save without it** (or **without them**) when nobody knows it. Either
+  One that takes none of the passwords is asked about ("Type the one it uses") after
+  Physician Hiring's account, and the same dialog offers **Save without it** (or
+  **without them**) when nobody knows it. Either
   way the copy is saved and the ED row names that account as left behind, with the repair.
 - **After "Type the one in use" saves the ED password**, the page checks the ED row again
   at once, so an extra account that does not take the saved password is named right away.

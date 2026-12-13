@@ -128,9 +128,10 @@ test("first use: an own ED account that refuses is never saved without, even wit
   const mem = memFirestore(), store = makeStore(mem.fs, mem.db);
   const r = await firstUse({ auth, store, guard: makeGuard(), mainValue: CUR.leadership }, { ed: CUR.ed, guest: CUR.guest }, { leave: true });
   assert.equal(r.outcome, "refused");
-  assert.deepEqual(r.keys, ["voting:ed-3", "hiring:committee"]);
+  assert.deepEqual(r.keys, ["hiring:committee", "voting:ed-3"]);   // own accounts first: the dialog asks about committee@ (round 7)
   assert.equal(firstUseCanLeave(r.keys), false);
   assert.equal(firstUseAskText("voting:ed-3", r.keys), "Motion Voting's ED account 3 doesn't accept that ED password. Type the one it uses.");
+  assert.doesNotMatch(firstUseAskText(r.keys[0], r.keys), /Save without/);
   assert.equal(mem.writes, 0);
 });
 

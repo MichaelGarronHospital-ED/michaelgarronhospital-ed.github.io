@@ -165,8 +165,9 @@ README "Passwords page" explains it for people. The dashboard gear (`index.html`
   `tests/unit/review10.test.mjs`). First use and recovery (`firstUse`) are
   decided by the own accounts too: a pool account paused or switched off is left behind
   (`left`); one that refuses is still asked about in the dialog (its answer may cover
-  the rest), which then offers "Save without it/them" (`leave`, `firstUseCanLeave`), so
-  one account nobody knows never blocks a new copy. The quiet check then names them. After the stale flow saves (or finds the saved
+  the rest), after every own account (`ownFirst`: the dialog asks about `keys[0]`), and
+  then offers "Save without it/them" (`leave`, `firstUseCanLeave`), so one account nobody
+  knows never blocks a new copy (break-it v2 round 7, `tests/unit/review11.test.mjs`). The quiet check then names them. After the stale flow saves (or finds the saved
   value right), app.js runs the quiet check again, as after Finish without, so a pool
   account that refused the typed value is named at once. During a
   change (`applyChange`) a pool account that refuses, is paused or switched off goes to

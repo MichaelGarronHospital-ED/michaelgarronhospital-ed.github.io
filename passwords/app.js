@@ -846,7 +846,8 @@ async function firstUseDone(res) {
   if (r) openChange(r, C.differText(r, res.differ[r]));
 }
 // first use: an account didn't take the typed value; ask for the one it uses.
-// keys: every account still not known; when only extra ED accounts are left, the
+// keys: every account still not known, own accounts first (the dialog asks
+// about keys[0]); when only extra ED accounts are left, the
 // dialog can save without them (they are left behind, break-it v2)
 function askFirstUse(firstKeys) {
   let after = null;

@@ -1000,8 +1000,8 @@ export async function saveStale({ session }, role, value) {
 // account in the stale dialog. proven: { <key>: value } accounts already
 // proven (not tried again). leave: save even if pool accounts refuse (they are
 // left behind; the dialog's "Save without"). -> {
-//   outcome: "refused" (keys; when all are pool accounts, the dialog can save
-//            without them) | "form-wrong" (role: no account takes the form's value)
+//   outcome: "refused" (keys, own accounts first; when all are pool accounts,
+//            the dialog can save without them) | "form-wrong" (role: no account takes the form's value)
 //          | "same" (roles)
 //          | "saved" (session, differ, left: pool accounts paused or switched
 //            off, and with leave those that took none of the values: left behind)
@@ -1098,7 +1098,10 @@ export async function firstUse({ auth, store, guard, mainValue, expectGen = 0 },
   // may cover the others, say after a change that stopped part way), but never
   // blocks: with leave (the dialog's "Save without"), it is left behind too. The
   // quiet check names them once the copy is saved (repair: add-ed-accounts.py).
-  const ask = refused.filter((k) => !gone.has(k));
+  // The own accounts come first: the dialog asks about keys[0], and offers
+  // "Save without" only once just extra accounts are left (break-it v2 round 7:
+  // one unknown extra account asked before hiring committee@ blocked the copy).
+  const ask = ownFirst(refused.map(byKey)).map((a) => a.key).filter((k) => !gone.has(k));
   if (ask.some((k) => !isPool(k)) || (ask.length && !leave)) return { outcome: "refused", keys: ask, proven: pr };
   const left = refused.filter((k) => isPool(k));
   const roles = {}, differ = {};

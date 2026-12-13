@@ -64,7 +64,7 @@ test("first use after a change that stopped part way: the old value typed, most 
   const ctx = { auth: c.auth, store: fresh(), guard: makeGuard(), mainValue: CUR.leadership };
   const r = await firstUse(ctx, { ed: CUR.ed, guest: CUR.guest });
   assert.equal(r.outcome, "refused");
-  assert.deepEqual(r.keys, ["voting:ed", "voting:ed-1", "hiring:committee"]);
+  assert.deepEqual(r.keys, ["voting:ed", "hiring:committee", "voting:ed-1"]);   // own accounts first (round 7)
   for (let k = 2; k <= 39; k++) assert.equal(r.proven[`voting:ed-${k}`], CUR.ed);
   assert.equal(c.total(), 3);
 });
