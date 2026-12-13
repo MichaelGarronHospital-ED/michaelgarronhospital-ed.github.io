@@ -85,13 +85,14 @@ test("the accounts, in the order of B.5.1, page's own account first", () => {
   for (const a of ACCOUNTS) assert.match(a.email, /\.invalid$/);
 });
 
-test("Check stops at the first refusal and changes nothing", async () => {
+test("Check stops at the first refusal and changes nothing; the role's own accounts go first, so no pool account is asked", async () => {
   const passwords = all();
   const auth = fakeAuth({ passwords, refuse: new Set(["hiring:committee"]) });
   const r = await preflight(auth, ["ed"], CUR);
   assert.equal(r.ok, false);
-  assert.deepEqual(r.results.map((x) => [x.key, x.ok]), [...VOTING_ED.map((k) => [k, true]), ["hiring:committee", false]]);
+  assert.deepEqual(r.results.map((x) => [x.key, x.ok]), [["voting:ed", true], ["hiring:committee", false]]);
   assert.ok(!auth.log.some((l) => l.startsWith("update")));
+  assert.ok(!auth.log.some((l) => /voting:ed-/.test(l)), auth.log.join(" | "));
 });
 
 test("each role in its order, each account signed in right before its own change; a 6-minute pause is fine, even for the page's own account", async () => {
@@ -251,7 +252,7 @@ test("can't finish: a switched-off account and a password-rule refusal are named
   s.auth.disabled.add("hiring:committee");
   const pre = await changePassword(ctxOf(s), "ed", NEXT.ed);
   assert.equal(pre.stage, "check");
-  assert.deepEqual(pre.results.map((x) => [x.key, x.why || "ok"]), [...VOTING_ED.map((k) => [k, "ok"]), ["hiring:committee", "disabled"]]);
+  assert.deepEqual(pre.results.map((x) => [x.key, x.why || "ok"]), [["voting:ed", "ok"], ["hiring:committee", "disabled"]]);
   assert.equal(s.session.content.pending, null);
   // switched off part way: named with the console step
   s.auth.disabled.delete("hiring:committee");
@@ -471,7 +472,9 @@ test("stale: typed wrong; all forty-one ED accounts changed to the same value (o
   // as the break-glass script does: every Motion Voting ED account and Physician Hiring's
   for (const k of ORDER.ed) s.passwords[k] = "invented-break-glass-16";
   const q = await quietCheck(ctxOf(s));
-  assert.deepEqual(q.stale, { ed: ORDER.ed });
+  // only the own accounts decide; the pool was not sent the saved value
+  assert.deepEqual(q.stale, { ed: ["voting:ed", "hiring:committee"] });
+  assert.deepEqual(q.left, {});
   const status = Object.fromEntries(q.results.map((x) => [x.key, x.ok ? "ok" : "refused"]));
   const bad = await checkTyped(ctxOf(s), "ed", "voting:ed", "invented-wrong-17", { status });
   assert.equal(bad.outcome, "refused");
@@ -674,9 +677,9 @@ test("the gate: not set up yet with an empty admin uid; only the pinned uid open
 test("the gate: 3 wrong tries, then a 30-second wait; a right one clears it", () => {
   const m = new Map();
   const ls = { get: (k) => m.get(k) ?? null, set: (k, v) => m.set(k, v), del: (k) => m.delete(k) };
-  assert.equal(gateWrong(ls, 0), false);
-  assert.equal(gateWrong(ls, 1), false);
-  assert.equal(gateWrong(ls, 2), true);
+  assert.equal(gateWrong(ls, 0), 0);
+  assert.equal(gateWrong(ls, 1), 0);
+  assert.equal(gateWrong(ls, 2), 30000);
   assert.equal(gatePausedFor(ls, 2), 30000);
   assert.equal(gatePausedFor(ls, 30002), 0);
   gateRight(ls);

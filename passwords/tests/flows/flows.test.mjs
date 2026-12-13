@@ -11,7 +11,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as H from "./harness.mjs";
-import { TEXT, TIMING, staleText, differText, sameAsText, staleRowText, failureText, gateWrongText, blockedBy } from "../../core.js";
+import { TEXT, TIMING, staleText, differText, sameAsText, staleRowText, failureText, gateWrongText, blockedBy, leftText, partialText, withoutText } from "../../core.js";
 
 const V = H.V;
 const AXE = fs.readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8");
@@ -354,6 +354,48 @@ for (const kind of H.browsersToRun()) {
       await finish(p);
     });
 
+    it("v2 one extra ED account changed elsewhere: named with Check it again, Change on, not asked on the next open; a change leaves it behind; Finish without it", T, async () => {
+      await H.reset(); await H.seedVault(CUR);
+      await H.setPassword("voting:ed-3", V.console);
+      const p = await signedIn();
+      const sentTo = (key) => p.__log.auth.filter((x) => x.op === "signInWithPassword" && x.email === H.emailOf(key)).length;
+      let row = await H.rowText(p, "ed");
+      assert.ok(row.includes(leftText(["voting:ed-3"])), row);
+      assert.ok(!row.includes(staleText("voting:ed-3")), "named as out of date");
+      assert.equal(await H.rowButton(p, "ed", "recheck").count(), 1);
+      assert.equal(await H.rowButton(p, "ed", "change").isDisabled(), false, "Change is off");
+      // open again on this browser: named without being asked again
+      p.__log.auth.length = 0;
+      await p.reload();
+      await p.waitForFunction(() => window.__edReady === true);
+      await H.signIn(p, V.lead); await H.onMain(p);
+      assert.ok((await H.rowText(p, "ed")).includes(leftText(["voting:ed-3"])));
+      assert.equal(sentTo("voting:ed-3"), 0);
+      assert.ok(sentTo("voting:ed-4") > 0);
+      // Check it again: asked once more
+      await H.rowButton(p, "ed", "recheck").click();
+      await H.onMain(p);
+      assert.equal(sentTo("voting:ed-3"), 1);
+      // a change: every other account changes, this one is left behind and named
+      await H.changeRole(p, "ed", V.ed2);
+      await H.waitDialog(p, "Not finished");
+      assert.ok((await H.dialogText(p)).includes(partialText([{ key: "voting:ed-3", why: "refused" }])), await H.dialogText(p));
+      await H.dialogClick(p, "Close");
+      assert.equal(await H.rowButton(p, "ed", "cancel").count(), 0, "Cancel offered after accounts changed");
+      for (const k of H.keysOf("ed")) assert.equal(await H.accepts(k, V.ed2), k !== "voting:ed-3", k);
+      await H.rowButton(p, "ed", "without").click();
+      await H.waitDialog(p, "Finish without it");
+      await H.dialogClick(p, "Finish without it");
+      await H.waitDialog(p, "Done");
+      assert.ok((await H.dialogText(p)).includes(withoutText(["voting:ed-3"], true)));
+      await H.dialogClick(p, "Close");
+      await H.onMain(p);
+      row = await H.rowText(p, "ed");
+      assert.ok(row.includes(leftText(["voting:ed-3"])), row);
+      assert.equal((await H.openRaw(V.lead)).content.roles.ed, V.ed2);
+      await finish(p);
+    });
+
     it("10 recovery: a vault locked with another Leadership value; a new copy is made", T, async () => {
       await H.reset(); await H.seedVault(CUR, { lockPassword: V.other });
       const p = await open();
@@ -394,13 +436,13 @@ for (const kind of H.browsersToRun()) {
         await waitGate(p, /Incorrect password/);
         await p.waitForFunction(() => !document.querySelector("#gbtn").textContent.includes("Signing in"));
       }
-      assert.equal(await H.gateText(p), gateWrongText(true));
+      assert.equal(await H.gateText(p), gateWrongText(30000));
       assert.match(await p.textContent("#gbtn"), /^Wait \d+ s$/);
       assert.equal(await p.isDisabled("#gbtn"), true);
       await p.clock.fastForward(31000);
       await p.waitForFunction(() => document.querySelector("#gbtn").textContent === "Enter" && !document.querySelector("#gbtn").disabled);
       await H.signIn(p, V.ed);
-      await p.waitForFunction((t) => document.querySelector("#gerr").textContent === t, gateWrongText(false), { timeout: 30000 });
+      await p.waitForFunction((t) => document.querySelector("#gerr").textContent === t, gateWrongText(0), { timeout: 30000 });
       await H.signIn(p, V.lead);
       await H.onMain(p);
       assert.deepEqual(await H.leaks(p), []);
