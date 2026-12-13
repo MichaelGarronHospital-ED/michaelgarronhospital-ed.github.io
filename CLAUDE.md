@@ -139,7 +139,10 @@ README "Passwords page" explains it for people. The dashboard gear (`index.html`
   ed@; one on a third value then also gets the new value once (F114) and is left behind,
   so at most two wrong tries per press. A pool refusal goes to `left`, never
   `stale`, and never turns Change off. The page remembers left keys per vault gen in
-  localStorage `ed_pw_left` (`{ gen, keys }`, keys only); "Check it again" forgets them.
+  localStorage `ed_pw_left` (`{ gen, keys }`, keys only); "Check it again" forgets them,
+  and this tab's record of their refusals (`S.guard.forget`), so a repaired one clears without
+  a reload; a change passes the remembered keys to Check (`left`). Flow "v2 one extra ED
+  account" pins all three (break-it v2 round 6).
   A remembered key means "refused the saved value": `preflight` skips it only when the
   saved value is what it would be sent; one the stale flow found on another value (`from`)
   is asked that value (break-it v2: skipping it left all 39 on a value being retired).
@@ -181,7 +184,9 @@ README "Passwords page" explains it for people. The dashboard gear (`index.html`
 - Gate: 3 wrong tries wait 30 s, then 2 min, then 10 min (`GATE_WAITS`, reset after an hour);
   a value refused on this page load is held back for a minute (`makeGate`). A new
   password must pass `plainChars` (current values are never checked for it); the minimum
-  length stays 6 (Alvin's decision). A change holds a screen wake lock (`keepAwake`).
+  length stays 6 (Alvin's decision). A change holds a screen wake lock (`keepAwake`),
+  asked again when the page comes back to the front (the browser lets it go when hidden;
+  flow "r6 F252").
 - Content policy is in `passwords.html` (B.6.1, a test pins it): no inline script, no
   inline style, no `style=` or `on...=` attribute, even inside JS strings. Every `?v=` in
   `passwords/` and `passwords.html` is equal; bump them together.
