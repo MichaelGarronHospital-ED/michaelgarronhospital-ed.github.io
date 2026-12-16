@@ -128,6 +128,75 @@ README "Passwords page" explains it for people. The dashboard gear (`index.html`
   a change (the dialog makes the header inert; `running` is checked too). Messages about
   sessions say "logged out"; code names (`signOut`, `"signed-out"`) stay. Tests: page.test.mjs
   (words and button) and flow 12b.
+- **The ED pool (break-it, rebuilt Dec 2026, `?v=11`).** Motion Voting's `ed-1@` to
+  `ed-39@` (`a.n` in `config.js`, `isPool`) never decide whether a saved value is in use:
+  only the role's own accounts do (`voting:ed`, `hiring:committee`). The checks
+  (`quietCheck`, `preflight`, `checkTyped`) take own accounts first (`ownFirst`) and send a
+  pool account the saved value only after an own account of the role took it in that run,
+  so a stale saved value reaches no pool account during the checks. One exception, in a
+  change: when both own accounts were found on other values (the stale flow's `from`,
+  `preflight`'s `unasked`), each pool account is sent the saved value once, after voting
+  ed@; one on a third value then also gets the new value once (F114) and is left behind,
+  so at most two wrong tries per press. A pool refusal goes to `left`, never
+  `stale`, and never turns Change off. The page remembers left keys per vault gen in
+  localStorage `ed_pw_left` (`{ gen, keys }`, keys only); "Check it again" forgets them,
+  and this tab's record of their refusals (`S.guard.forget`), so a repaired one clears without
+  a reload; a change passes the remembered keys to Check (`left`). Flow "v2 one extra ED
+  account" pins all three (break-it v2 round 6).
+  A remembered key means "refused the saved value": `preflight` skips it only when the
+  saved value is what it would be sent; one the stale flow found on another value (`from`)
+  is asked that value (break-it v2: skipping it left all 39 on a value being retired).
+  The quiet check asks no pool account while its role has a pending change. `preflight`
+  marks a pool account `unasked` when no own account took the saved value (both on
+  `from` values); `changePassword` never skips those (break-it v2: it left all 39 behind),
+  `applyChange` asks them after voting ed@. `checkTyped` never saves ("save") when a pool
+  account refused the typed value and was never sent the saved one (no own account took
+  it): `sortOut` returns "differ" instead, so the change asks it the saved value (break-it
+  v2: both own accounts reset to the SAME value, saving it stranded all 39 on the old
+  one) and no pool account took the typed value. When some did, `checkTyped` sends each
+  pool account that refused it the saved value once (its second try): one that takes it
+  makes the accounts differ, so Change moves it; one that takes neither is left behind as
+  before (break-it v2 round 9: one pool account taking it was enough to save, stranding
+  38; `tests/unit/review13.test.mjs`). In `checkTyped` a switched-off pool account
+  (`tryOne` answers "disabled", pool only) is left behind too, never "error" (break-it v2
+  round 5: it made "Type the one in use" say "No connection" on every press, so Change
+  stayed off; `tests/unit/review9.test.mjs`). `checkTyped` asks no pool account while an
+  own account is unknown ("need-more": the answers were thrown away and every press sent
+  all 39 again), then tries each pool account on the values the own accounts were found on
+  (its project's own account first, never the saved one: that stays the old second try),
+  and never sends one a value `guard.refusedBefore` has (break-it v2 round 6,
+  `tests/unit/review10.test.mjs`). First use and recovery (`firstUse`) are
+  decided by the own accounts too: a pool account paused or switched off is left behind
+  (`left`); one that refuses is still asked about in the dialog (its answer may cover
+  the rest), after every own account (`ownFirst`: the dialog asks about `keys[0]`), and
+  then offers "Save without it/them" (`leave`, `firstUseCanLeave`), so one account nobody
+  knows never blocks a new copy (break-it v2 round 7, `tests/unit/review11.test.mjs`).
+  `firstUse` also signs in to every own account before any pool account (`ownFirst`), and
+  says a device stop as `TEXT.throttled` (key null), never as one account's pause (break-it
+  v2 round 8: three paused pool accounts asked before committee@ set the 15-minute stop and
+  named ed-4; `tests/unit/review12.test.mjs`). The quiet check then names them. After the stale flow saves (or finds the saved
+  value right), app.js runs the quiet check again, as after Finish without, so a pool
+  account that refused the typed value is named at once. During a
+  change (`applyChange`) a pool account that refuses, is paused or switched off goes to
+  `pending.skipped` and the run goes on (stage `partial`); a network error, the device
+  stop or any own-account problem still stops it. Finish sends a skipped account the new
+  value once per press, then the old one only if not refused in this tab (`guard`), so at
+  most two wrong tries per press. `canCancel` is false while anything is skipped;
+  `finishWithout` saves the new value when only skipped pool accounts are left
+  (`canLeaveBehind`), and `shownValue` gives the new value meanwhile. Paused pool accounts
+  never count toward the device stop; three in a row trigger one probe sign-in to an own
+  account with the value it took in this tab, never one it refused since (`guarded`,
+  `probe`; with no value left to send, no probe and no stop when an own account of the role
+  refused a value in this tab, `guard.refusedAny`: an answer, not a pause; it stops only
+  when no own account ever answered). There is no random
+  probe and no count: keep it that way (twelve review rounds broke the old one;
+  `tests/unit/review5.test.mjs`).
+- Gate: 3 wrong tries wait 30 s, then 2 min, then 10 min (`GATE_WAITS`, reset after an hour);
+  a value refused on this page load is held back for a minute (`makeGate`). A new
+  password must pass `plainChars` (current values are never checked for it); the minimum
+  length stays 6 (Alvin's decision). A change holds a screen wake lock (`keepAwake`),
+  asked again when the page comes back to the front (the browser lets it go when hidden;
+  flow "r6 F252").
 - Content policy is in `passwords.html` (B.6.1, a test pins it): no inline script, no
   inline style, no `style=` or `on...=` attribute, even inside JS strings. Every `?v=` in
   `passwords/` and `passwords.html` is equal; bump them together.

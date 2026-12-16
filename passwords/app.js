@@ -9,10 +9,10 @@
 //  minutes without use (no change running) or 5 minutes in the background
 //  drops it all and shows the gate again.
 // ============================================================================
-import { CONFIGS, ADMIN_FIREBASE } from "./config.js?v=10";
-import * as C from "./core.js?v=10";
-import { makeStore, firestoreLite, SDK_BASE } from "./store.js?v=10";
-import { escapeHtml as h, ss, ls, flowDialog, isTouch, announce, enterMovesOn } from "./util.js?v=10";
+import { CONFIGS, ADMIN_FIREBASE } from "./config.js?v=11";
+import * as C from "./core.js?v=11";
+import { makeStore, firestoreLite, SDK_BASE } from "./store.js?v=11";
+import { escapeHtml as h, ss, ls, flowDialog, isTouch, announce, enterMovesOn } from "./util.js?v=11";
 
 // The test build points every app at the local emulators by replacing the
 // next line (passwords/tests/make-site.mjs). Live it is always null.
@@ -48,7 +48,7 @@ const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 let FB = null;            // { app, auth, au, sdk, db, fs }
 let S = null;             // { store, guard, adapter, session, mainValue (first use only) }
-let Q = null;             // the quiet check: { checked: Set, status: {}, stale: {}, finishing: [], paused: [], stopped }
+let Q = null;             // the quiet check: { checked: Set, status: {}, stale: {}, left: {}, finishing: [], paused: [], stopped }
 const shown = {};         // role -> timer while its value is on screen
 const diffFrom = {};      // role -> { key: value } when a role's accounts differ (memory only)
 const SEEN = new Set();   // every value a person typed in this tab: "in use" for a new one (round 1 m1)
@@ -88,15 +88,19 @@ function gateCountdown() {
   const btn = $("gbtn"); if (!btn) return;
   const left = C.gatePausedFor(ls);
   if (!left) { if (btn.dataset.wait) { btn.disabled = false; btn.textContent = "Enter"; delete btn.dataset.wait; } return; }
-  btn.dataset.wait = "1"; btn.disabled = true; btn.textContent = `Wait ${Math.ceil(left / 1000)} s`;
+  btn.dataset.wait = "1"; btn.disabled = true;
+  btn.textContent = left > 90000 ? `Wait ${Math.ceil(left / 60000)} min` : `Wait ${Math.ceil(left / 1000)} s`;
   setTimeout(gateCountdown, 500);
 }
+// values the gate refused on this page load, held back for a minute (F253)
+const GATE_REFUSED = C.makeGate();
 async function onGate(e) {
   e.preventDefault();
   const btn = $("gbtn"), field = $("gpw");
   const typed = field.value.trim();     // the gate trims the ends, like hiring
   if (btn.disabled || C.gatePausedFor(ls)) return;
   if (!typed) { gateMsg("Type the Admin password."); return; }
+  if (GATE_REFUSED.held(typed)) { gateMsg(C.TEXT.gateRepeat); return; }
   btn.disabled = true; btn.textContent = "Signing in...";
   gateMsg("");
   let done = false;
@@ -110,11 +114,12 @@ async function unlock(typed) {
   try { fb = await firebase(); } catch (e) { gateMsg(C.signInError(e)); return false; }
   try { await C.signInGate(fb.sdk, fb.auth, typed); }
   catch (e) {
-    if (C.isRefusal(e)) gateMsg(C.gateWrongText(C.gateWrong(ls)));
+    if (C.isRefusal(e)) { GATE_REFUSED.refused(typed); gateMsg(C.gateWrongText(C.gateWrong(ls))); }
     else gateMsg(C.signInError(e));
     return false;
   }
   C.gateRight(ls);
+  GATE_REFUSED.clear();
   $("gpw").value = "";
   gateMsg(C.TEXT.opening, "busy");
   const store = makeStore(fb.fs, fb.db);
@@ -166,7 +171,7 @@ function watchUse() {
   for (const ev of ["pointerdown", "keydown", "input", "wheel", "touchstart"]) document.addEventListener(ev, () => { lastUse = Date.now(); }, { passive: true, capture: true });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") { hiddenAt = Date.now(); hideAll(); }
-    else { checkIdle(); hiddenAt = null; lastUse = Date.now(); }
+    else { checkIdle(); hiddenAt = null; lastUse = Date.now(); keepAwake(); }
   });
   // back/forward cache: a page restored from it must not show anything; start again (round 1 m8)
   window.addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
@@ -223,6 +228,8 @@ function rowHtml(r) {
     const label = p.next ? "Finish the change" : "Go on";
     extra = `<button type="button" class="ed-btn ed-btn-filled" data-act="finish" data-role="${r}">${label}</button>`;
     if (C.canCancel(S.session)) extra += `<button type="button" class="ed-btn ed-btn-danger" data-act="cancel" data-role="${r}">Cancel this change</button>`;
+    // only pool accounts left behind: it can be finished without them
+    if (C.canLeaveBehind(S.session)) extra += `<button type="button" class="ed-btn ed-btn-tinted" data-act="without" data-role="${r}">${h(C.withoutLabel(p.skipped))}</button>`;
     // an account of this role takes neither value: on the Finish line (round 1 m3)
     const stuck = Q ? Q.finishing.find((k) => C.accountsFor([r]).some((a) => a.key === k)) : null;
     if (stuck) {
@@ -242,6 +249,12 @@ function rowHtml(r) {
     status = blocked;
   } else if (checking) {
     status = "Checking with each tool...";
+  }
+  // pool accounts that refuse the saved value: named, Change stays on
+  const left = !isPending && Q ? (Q.left[r] || []) : [];
+  if (left.length) {
+    second = `${second} ${C.leftText(left)}`.trim();
+    if (!checking && $("app").dataset.quiet === "done") extra += `<button type="button" class="ed-btn ed-btn-tinted" data-act="recheck" data-role="${r}">${h(C.leftButton(left))}</button>`;
   }
   const changeOff = isPending || !!blocked || checking || (stale.length > 0 && !diffFrom[r]);
   const changeLabel = diffFrom[r] && !isPending ? `Set a new ${w} password` : "Change";
@@ -268,7 +281,7 @@ function paintValue(r, on) {
   if (!el || !b) return;
   const w = C.ROLE_WORD[r];
   const label = (on && S && S.session ? "Hide" : "Show") + ` the ${w} password`;
-  if (on && S && S.session) { el.textContent = S.session.content.roles[r]; b.innerHTML = iconInner("hide", "Hide"); }
+  if (on && S && S.session) { el.textContent = C.shownValue(S.session.content, r); b.innerHTML = iconInner("hide", "Hide"); }
   else { el.innerHTML = dotsHtml; b.innerHTML = iconInner("show", "Show"); }
   b.setAttribute("aria-label", label);
   b.title = label;
@@ -291,7 +304,7 @@ function hideAll() {
 }
 
 async function copyValue(r, btn) {
-  const v = S.session.content.roles[r];
+  const v = C.shownValue(S.session.content, r);   // the new one while a change is partial
   try {
     if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error("no clipboard");
     await navigator.clipboard.writeText(v);
@@ -326,22 +339,40 @@ function onAppClick(e) {
   else if (b.dataset.act === "change") openChange(r);
   else if (b.dataset.act === "finish") openFinish();
   else if (b.dataset.act === "cancel") openCancel();
+  else if (b.dataset.act === "without") flowDialog((ctl) => stepWithout(ctl), { onClose: () => render() });
+  else if (b.dataset.act === "recheck") recheck(r);
   else if (b.dataset.act === "stale") openStale(r, b.dataset.key);
   else if (b.dataset.act === "fix") flowDialog((ctl) => stepFix(ctl, r, b.dataset.key), { onClose: () => render() });
 }
 
 // ------------------------------------------------------------------ the quiet check (B.6.4)
+// Pool accounts found left behind, remembered for this saved copy (its gen) so
+// later page opens don't send them the saved value again: { gen, keys }, keys
+// only, never a value. A new saved copy, or Check it again, forgets them.
+const LEFT_KEY = "ed_pw_left";
+function leftMemory() {
+  let m = null;
+  try { m = JSON.parse(ls.get(LEFT_KEY) || "null"); } catch { m = null; }
+  if (!m || !S || !S.session || m.gen !== S.session.gen || !Array.isArray(m.keys)) return [];
+  return m.keys.filter((k) => C.isPool(k));
+}
+function rememberLeft(keys) {
+  if (!S || !S.session) return;
+  if (keys.length) ls.set(LEFT_KEY, JSON.stringify({ gen: S.session.gen, keys })); else ls.del(LEFT_KEY);
+}
 async function runQuiet() {
-  Q = { checked: new Set(), status: {}, stale: {}, finishing: [], paused: [], stopped: null };
+  Q = { checked: new Set(), status: {}, stale: {}, left: {}, finishing: [], paused: [], stopped: null };
   $("app").dataset.quiet = "running";   // "done" when every row was checked
   render();
   for (const r of C.ROLES) {
     if (!S || !S.session) return;
     let out = null;
-    try { out = await C.quietCheck(ctx(), { roles: [r], onResult: (x) => { if (Q) Q.status[x.key] = x.ok ? "ok" : x.why; } }); }
+    const before = leftMemory();
+    try { out = await C.quietCheck(ctx(), { roles: [r], left: before, onResult: (x) => { if (Q) Q.status[x.key] = x.ok ? "ok" : x.why; } }); }
     catch { out = null; }
     if (!S || !S.session || !Q) return;
     if (out) {
+      if (out.left[r]) { Q.left[r] = out.left[r]; rememberLeft([...new Set([...before, ...out.left[r]])]); }
       if (out.stale[r] && !diffFrom[r]) Q.stale[r] = out.stale[r];
       Q.finishing.push(...out.finishing);
       for (const k of out.paused) if (!Q.paused.includes(k)) Q.paused.push(k);
@@ -366,10 +397,18 @@ async function runQuiet() {
   $("app").dataset.quiet = "done";
   if (!document.querySelector("#flowWrap:not([hidden])")) render();
 }
+// Check it again (a person's action): forget the accounts left behind, so
+// they are asked again (the script may have set them); never while busy
+function recheck(r) {
+  if (running || $("app").dataset.quiet !== "done" || document.querySelector("#flowWrap:not([hidden])")) return;
+  for (const k of (Q && Q.left[r]) || []) S.guard.forget(k);
+  rememberLeft([]);
+  runQuiet();
+}
 // after a role was set right: its accounts are fine now
 function roleIsFine(r) {
   if (!Q) return;
-  delete Q.stale[r]; delete diffFrom[r];
+  delete Q.stale[r]; delete Q.left[r]; delete diffFrom[r];
   Q.finishing = Q.finishing.filter((k) => !C.accountsFor([r]).some((a) => a.key === k));
   Q.paused = Q.paused.filter((k) => !C.accountsFor([r]).some((a) => a.key === k));
   for (const a of C.accountsFor([r])) Q.status[a.key] = "ok";
@@ -426,6 +465,25 @@ function stepNote(ctl, title, text, kind = "", buttons = null) {
     buttons: buttons || [{ label: "Close", kind: "filled", run: (c) => c.close(null) }] });
 }
 const beforeUnload = (e) => { e.preventDefault(); e.returnValue = ""; };
+// Keep the screen on while a change runs (break-it F252): an iPhone that locks
+// pauses the page and stops the change part way. Asked again when the page
+// comes back to the front (the browser lets it go when hidden), let go when the
+// run ends. Browsers without it: the words ask instead.
+let wakeLock = null, wakeAsking = false;
+async function keepAwake() {
+  if (!running || wakeLock || wakeAsking || document.visibilityState !== "visible" || !navigator.wakeLock) return;
+  wakeAsking = true;
+  try {
+    const l = await navigator.wakeLock.request("screen");
+    if (!running) { l.release().catch(() => {}); return; }
+    wakeLock = l;
+    l.addEventListener("release", () => { if (wakeLock === l) wakeLock = null; });
+  } catch { wakeLock = null; } finally { wakeAsking = false; }
+}
+function letSleep() {
+  const l = wakeLock; wakeLock = null;
+  if (l) l.release().catch(() => {});
+}
 
 // ------------------------------------------------------------------ Change (B.6.3)
 function openChange(r, lead = "") {
@@ -442,7 +500,7 @@ function stepNew(ctl, r, from, lead = "") {
       ${field("pwNew", "New password", { hint: C.TEXT.hint, key: "next" })}
       ${field("pwRep", "Type it again")}
       ${warn.map((t) => `<p class="ed-hint">${h(t)}</p>`).join("")}
-      <p class="ed-hint">${h(C.TEXT.keepOpen)}</p>`,
+      <p class="ed-hint">${h(C.keepOpenText(r))}</p>`,
     wire: wireShow,
     buttons: [
       { label: "Cancel", kind: "tinted", run: (c) => c.close(null) },
@@ -451,7 +509,7 @@ function stepNew(ctl, r, from, lead = "") {
         const errs = C.validateChange(S.session.content, r, v, rep, from, SEEN);
         if (errs.length) { showErr(errs, /don't match/.test(errs[0]) ? "pwRep" : "pwNew"); return; }
         btn.disabled = true;
-        runFlow(ctl, r, (x) => C.changePassword(x, r, v, { from, known: knownValues() }), { from, value: v });
+        runFlow(ctl, r, (x) => C.changePassword(x, r, v, { from, known: knownValues(), left: (Q && Q.left[r]) || [] }), { from, value: v });
       } },
     ] });
 }
@@ -477,7 +535,7 @@ async function runFlow(ctl, r, start, again = {}) {
     return { cls: "wait", text: "waiting", done: false };
   };
   let verifying = false, first = true, say = null;
-  const paint = (text = C.TEXT.keepOpen) => {
+  const paint = (text = C.keepOpenText(r)) => {
     // read out the whole step once, then only the account that just changed (round 2 m2)
     ctl.step({ title: `Changing the ${w} password`, focus: first, say: first ? undefined : say || false, html: `<p id="pwErr" class="pw-msg is-busy">${h(text)}</p>
       <ul class="pw-steps">${groups.map((g) => { const st = groupState(g); return `<li class="is-${st.cls}">${h(g.label)}: ${st.text}</li>`; }).join("")}</ul>
@@ -487,6 +545,7 @@ async function runFlow(ctl, r, start, again = {}) {
   paint("Checking each tool first. Nothing is changed yet.");
   ctl.sticky = true; running = true;
   window.addEventListener("beforeunload", beforeUnload);
+  keepAwake();
   let res = null, thrown = null;
   try {
     res = await start(ctx({ onProgress: (p) => {
@@ -502,7 +561,7 @@ async function runFlow(ctl, r, start, again = {}) {
       paint();
     } }));
   } catch (e) { thrown = e; }
-  finally { ctl.sticky = false; running = false; window.removeEventListener("beforeunload", beforeUnload); lastUse = Date.now(); }
+  finally { ctl.sticky = false; running = false; window.removeEventListener("beforeunload", beforeUnload); letSleep(); lastUse = Date.now(); }
   if (!S || !S.session) return;
   const err = thrown || (res && !res.ok ? res.error : null);
   const code = String((err && err.code) || "");
@@ -522,6 +581,14 @@ async function runFlow(ctl, r, start, again = {}) {
     return stepNote(ctl, "Nothing was changed", C.checkFailText(bad.why, bad.key), "bad");
   }
   if (code === "refused" && res.failedAt) return stepFix(ctl, r, res.failedAt);
+  if (res.stage === "partial") {
+    // only Motion Voting pool accounts were left behind: named; Finish later, or without them
+    ctl.step({ title: "Not finished", html: `<p class="pw-msg">${h(C.partialText(res.left || []))}</p>
+      <p class="ed-hint">It can be finished from any device: open this page and press Finish the change.</p>`,
+      buttons: [{ label: "Close", kind: "tinted", run: (c) => c.close(null) }, ...withoutButton(),
+        { label: "Finish the change", kind: "filled", run: (c) => runFlow(c, r, (x) => C.finishChange(x)) }] });
+    return;
+  }
   const lines = C.halfDoneText([r], res.done || []);
   ctl.step({ title: "Not finished", html: `<p class="pw-msg">${h(C.failureText(err, res.failedAt))}</p>
       ${lines.map((t) => `<p>${h(t)}</p>`).join("")}
@@ -535,15 +602,16 @@ async function elsewhere(ctl) {
   try { await S.session.reload(); }
   catch (e) { if (e && e.code === "locked-out") return signOut("signed-out"); }
   // forget what this tab knew about any role that moved, and check again (round 3)
-  const moved = C.movedRoles(before, S.session.content).filter((r) => diffFrom[r] || (Q && Q.stale[r]));
-  for (const r of moved) { delete diffFrom[r]; if (Q) delete Q.stale[r]; }
+  const moved = C.movedRoles(before, S.session.content).filter((r) => diffFrom[r] || (Q && (Q.stale[r] || Q.left[r])));
+  for (const r of moved) { delete diffFrom[r]; if (Q) { delete Q.stale[r]; delete Q.left[r]; } }
   stepNote(ctl, "Changed on another device", C.TEXT.changedElsewhere, "");
   if (moved.length) runQuiet();
 }
 
-function stepDone(ctl, r) {
+// more: a line after "works in" (finished without the accounts left behind)
+function stepDone(ctl, r, more = "") {
   const d = C.doneText(r);
-  ctl.step({ title: "Done", html: `<p class="pw-msg is-good">${h(d.works)}</p>
+  ctl.step({ title: "Done", html: `<p class="pw-msg is-good">${h(d.works)}</p>${more ? `<p class="pw-msg">${h(more)}</p>` : ""}
       <p><strong>${h(d.tell)}</strong></p>
       <div><label class="ed-label" for="pwNote">A message without the password</label>
       <textarea id="pwNote" class="ed-field pw-note" rows="3" readonly>${h(d.note)}</textarea></div>`,
@@ -642,6 +710,32 @@ function stepCancel(ctl) {
       } }] });
 }
 
+// ------------------------------------------------------------------ finish without (pool accounts left behind)
+// A partial change (only pool accounts left behind) can be finished without
+// them, so a Guest or Admin change is never kept waiting by one paused account;
+// the quiet check then names them on the row, with the repair.
+const withoutButton = () => (C.canLeaveBehind(S.session)
+  ? [{ label: C.withoutLabel(S.session.content.pending.skipped), kind: "tinted", run: (c) => stepWithout(c) }] : []);
+function stepWithout(ctl) {
+  const p = S.session.content.pending;
+  if (!p || !C.canLeaveBehind(S.session)) return ctl.close(null);
+  const r = p.role, keys = p.skipped;
+  ctl.step({ title: C.withoutLabel(keys), html: `${msgLine}<p>${h(C.withoutText(keys))}</p>`,
+    buttons: [{ label: "Keep it", kind: "tinted", run: (c) => c.close(null) },
+      { label: C.withoutLabel(keys), kind: "filled", run: async (c, btn) => {
+        btn.disabled = true;
+        try { await C.finishWithout(ctx()); }
+        catch (e) {
+          btn.disabled = false;
+          if (e && e.code === "changed-elsewhere") return elsewhere(c);
+          showErr([e && e.code === "cannot-leave" ? e.message : C.TEXT.noSave]); return;
+        }
+        roleIsFine(r);
+        stepDone(c, r, C.withoutText(keys, true));
+        runQuiet();   // names them on the row (they don't take the saved value)
+      } }] });
+}
+
 // ------------------------------------------------------------------ stale (B.5.5)
 function openStale(r, key) { flowDialog((ctl) => stepStale(ctl, r, key, {}, false), { onClose: () => render() }); }
 function stepStale(ctl, r, key, known, fromChange) {
@@ -665,12 +759,17 @@ function stepStale(ctl, r, key, known, fromChange) {
         if (o === "throttled") return showErr([res.key ? C.pausedText([res.key]) : C.TEXT.throttled]);
         if (o === "error") return showErr([C.TEXT.noConnection]);
         if (o === "need-more") return stepStale(c, r, res.keys[0], res.known, fromChange);
-        if (o === "ok") { roleIsFine(r); return stepNote(c, "Nothing to change", C.TEXT.sameAsSaved, "good"); }
+        // then check again, as after Finish without: a pool account that refused
+        // the typed value is left out of known, and only the quiet check names it
+        // (break-it v2)
+        if (o === "ok") { roleIsFine(r); stepNote(c, "Nothing to change", C.TEXT.sameAsSaved, "good"); runQuiet(); return; }
         if (o === "save") {
           try { await C.saveStale(ctx(), r, res.value); }
           catch (e) { if (e && e.code === "changed-elsewhere") return elsewhere(c); return showErr([C.TEXT.noSave]); }
           roleIsFine(r);
-          return stepNote(c, "Saved", C.TEXT.savedStale, "good");
+          stepNote(c, "Saved", C.TEXT.savedStale, "good");
+          runQuiet();
+          return;
         }
         // the role's accounts differ, or it is the same as another role: set a new one now
         diffFrom[r] = res.from;
@@ -707,10 +806,11 @@ function enterFirstUse(o) {
   form.addEventListener("submit", (e) => { e.preventDefault(); firstUseGo(); });
   if (!isTouch()) $("fuEd").focus();
 }
-async function firstUseTry() {
+// leave: save without the extra ED accounts still refusing (the dialog's "Save without")
+async function firstUseTry(leave = false) {
   const typed = { ed: val("fuEd"), guest: val("fuGuest") };
   const res = await C.firstUse({ auth: S.adapter, store: S.store, guard: S.guard, mainValue: S.mainValue, expectGen: FU.expectGen }, typed,
-    { overrides: FU.overrides, proven: FU.proven });
+    { overrides: FU.overrides, proven: FU.proven, leave });
   FU.proven = res.proven || FU.proven;
   return res;
 }
@@ -720,7 +820,7 @@ async function firstUseGo() {
   let res = null;
   try { res = await firstUseTry(); } catch (e) { res = { thrown: e }; }
   btn.disabled = false;
-  if (res.outcome === "refused") return askFirstUse(res.keys[0]);
+  if (res.outcome === "refused") return askFirstUse(res.keys);
   return firstUseDone(res);
 }
 // what first use came to, shown on its form (or the main view once saved)
@@ -745,16 +845,28 @@ async function firstUseDone(res) {
   const r = Object.keys(res.differ)[0];
   if (r) openChange(r, C.differText(r, res.differ[r]));
 }
-// first use: an account didn't take the typed value; ask for the one it uses
-function askFirstUse(firstKey) {
+// first use: an account didn't take the typed value; ask for the one it uses.
+// keys: every account still not known, own accounts first (the dialog asks
+// about keys[0]); when only extra ED accounts are left, the
+// dialog can save without them (they are left behind, break-it v2)
+function askFirstUse(firstKeys) {
   let after = null;
-  const paint = (c, key) => {
+  const paint = (c, keys) => {
+    const key = keys[0];
     const a = C.ACCOUNTS.find((x) => x.key === key), w = C.ROLE_WORD[a.role], tool = usedBy(key);
+    const leave = C.firstUseCanLeave(keys) ? [{ label: C.firstUseLeaveLabel(keys), kind: "tinted", run: async (x, b) => {
+      b.disabled = true; showBusy("Saving...");
+      let res;
+      try { res = await firstUseTry(true); } catch (e) { res = { thrown: e }; }
+      b.disabled = false;
+      if (res.outcome === "refused") return paint(x, res.keys);
+      after = res; x.close(null);
+    } }] : [];
     c.step({ title: `The ${w} password in use`, html: `${msgLine}
-        <p>${h(`${C.accountName(key)} doesn't accept that ${w} password. Type the one it uses.`)}</p>
+        <p>${h(C.firstUseAskText(key, keys))}</p>
         ${field("pwTyped", `${w} password used by ${tool}`)}`,
       wire: wireShow,
-      buttons: [{ label: "Cancel", kind: "tinted", run: (x) => x.close(null) },
+      buttons: [{ label: "Cancel", kind: "tinted", run: (x) => x.close(null) }, ...leave,
         { label: "Check", kind: "filled", run: async (x, b) => {
           const typed = val("pwTyped");
           if (!typed) return showErr(["Type the password."], "pwTyped");
@@ -769,11 +881,11 @@ function askFirstUse(firstKey) {
             if (before === undefined) delete FU.overrides[key]; else FU.overrides[key] = before;
             return showErr([C.TEXT.typedWrong], "pwTyped");
           }
-          if (res.outcome === "refused") return paint(x, res.keys[0]);
+          if (res.outcome === "refused") return paint(x, res.keys);
           after = res; x.close(null);
         } }] });
   };
-  flowDialog((c) => paint(c, firstKey), { onClose: () => {
+  flowDialog((c) => paint(c, firstKeys), { onClose: () => {
     if (after) firstUseDone(after);
     else { const e = $("fuErr"); if (e) { e.textContent = ""; e.className = "pw-msg"; } }   // cancelled: no "Checking..." left (round 1 m6)
   } });

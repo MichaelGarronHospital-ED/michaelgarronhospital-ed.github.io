@@ -11,7 +11,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as H from "./harness.mjs";
-import { TEXT, TIMING, staleText, differText, sameAsText, staleRowText, failureText, gateWrongText, blockedBy } from "../../core.js";
+import { TEXT, TIMING, staleText, differText, sameAsText, staleRowText, failureText, gateWrongText, blockedBy, leftText, partialText, withoutText,
+  firstUseAskText } from "../../core.js";
 
 const V = H.V;
 const AXE = fs.readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8");
@@ -296,6 +297,26 @@ for (const kind of H.browsersToRun()) {
       await finish(p);
     });
 
+    it("8d stale: ed@ and Physician Hiring's ED account set to the same value, the extra forty not: Change opens, and every account moves", T, async () => {
+      await H.reset(); await H.seedVault(CUR);
+      await H.setPassword("voting:ed", V.same); await H.setPassword("hiring:committee", V.same);
+      const p = await signedIn();
+      const gen = (await H.rawVault()).gen;
+      await H.rowButton(p, "ed", "stale").click();
+      await H.waitDialog(p, "The ED password in use");
+      await p.fill("#pwTyped", V.same);
+      await H.dialogClick(p, "Check");
+      // not saved: the extra accounts may still have the saved one (break-it v2)
+      await H.waitDialog(p, "New ED password");
+      assert.ok((await H.dialogText(p)).includes(differText("ed", { "voting:ed": V.same, "hiring:committee": V.same })));
+      assert.equal((await H.rawVault()).gen, gen, "saved before the change");
+      await H.saveNew(p, V.ed2);
+      await H.waitDialog(p, "Done");
+      await accepts("ed", V.ed2);
+      assert.equal((await H.openRaw(V.lead)).content.roles.ed, V.ed2);
+      await finish(p);
+    });
+
     it("8b stale: all forty-one ED accounts changed to the same value: one write, Show shows it", T, async () => {
       await H.reset(); await H.seedVault(CUR);
       // as the break-glass script does: Motion Voting's forty ED accounts and Physician Hiring's
@@ -312,6 +333,43 @@ for (const kind of H.browsersToRun()) {
       assert.equal((await H.rawVault()).gen, gen + 1);
       await H.rowButton(p, "ed", "show").click();
       assert.equal(await valueOf(p, "ed"), V.same);
+      await finish(p);
+    });
+
+    it("8d stale: changed elsewhere, one extra ED account still on the old one: Change opens, not Saved, and the change moves it too (break-it v2 round 9)", T, async () => {
+      await H.reset(); await H.seedVault(CUR);
+      for (const k of H.keysOf("ed")) if (k !== "voting:ed-4") await H.setPassword(k, V.same);
+      const p = await signedIn();
+      const gen = (await H.rawVault()).gen;
+      await H.rowButton(p, "ed", "stale").click();
+      await H.waitDialog(p, "The ED password in use");
+      await p.fill("#pwTyped", V.same);
+      await H.dialogClick(p, "Check");
+      await H.waitDialog(p, "New ED password");
+      const from = Object.fromEntries(H.keysOf("ed").filter((k) => k !== "voting:ed-4").map((k) => [k, V.same]));
+      assert.ok((await H.dialogText(p)).includes(differText("ed", from)));
+      assert.equal((await H.rawVault()).gen, gen, "saved before the change");
+      await H.saveNew(p, V.ed2);
+      await H.waitDialog(p, "Done");
+      await accepts("ed", V.ed2);
+      assert.equal((await H.openRaw(V.lead)).content.roles.ed, V.ed2);
+      await finish(p);
+    });
+
+    it("8d stale: changed elsewhere but one extra ED account on yet another value; Saved, and the row names it at once (break-it v2)", T, async () => {
+      await H.reset(); await H.seedVault(CUR);
+      for (const k of H.keysOf("ed")) await H.setPassword(k, k === "voting:ed-4" ? V.console : V.same);
+      const p = await signedIn();
+      await H.rowButton(p, "ed", "stale").click();
+      await H.waitDialog(p, "The ED password in use");
+      await p.fill("#pwTyped", V.same);
+      await H.dialogClick(p, "Check");
+      await H.waitDialog(p, "Saved");
+      await H.dialogClick(p, "Close");
+      await H.onMain(p);
+      const row = await H.rowText(p, "ed");
+      assert.ok(row.includes(leftText(["voting:ed-4"])), row);
+      assert.equal((await H.openRaw(V.lead)).content.roles.ed, V.same);
       await finish(p);
     });
 
@@ -351,6 +409,70 @@ for (const kind of H.browsersToRun()) {
       await finishFromRow(p, "ed", V.ed2);
       await H.waitDialog(p, "Done");
       await accepts("ed", V.ed2);
+      await finish(p);
+    });
+
+    it("v2 one extra ED account changed elsewhere: named with Check it again, Change on, not asked on the next open or by a change there; a change leaves it behind; Finish without it; repaired, Check it again in the same tab clears it", T, async () => {
+      await H.reset(); await H.seedVault(CUR);
+      await H.setPassword("voting:ed-3", V.console);
+      const p = await signedIn();
+      const sentTo = (key) => p.__log.auth.filter((x) => x.op === "signInWithPassword" && x.email === H.emailOf(key)).length;
+      let row = await H.rowText(p, "ed");
+      assert.ok(row.includes(leftText(["voting:ed-3"])), row);
+      assert.ok(!row.includes(staleText("voting:ed-3")), "named as out of date");
+      assert.equal(await H.rowButton(p, "ed", "recheck").count(), 1);
+      assert.equal(await H.rowButton(p, "ed", "change").isDisabled(), false, "Change is off");
+      // open again on this browser: named without being asked again
+      p.__log.auth.length = 0;
+      await p.reload();
+      await p.waitForFunction(() => window.__edReady === true);
+      await H.signIn(p, V.lead); await H.onMain(p);
+      assert.ok((await H.rowText(p, "ed")).includes(leftText(["voting:ed-3"])));
+      assert.equal(sentTo("voting:ed-3"), 0);
+      assert.ok(sentTo("voting:ed-4") > 0);
+      // a change on that fresh page: every other account changes, this one is left
+      // behind and named, and it is sent nothing (the remembered keys reach Check:
+      // this tab's own record of it is empty, break-it v2 round 6)
+      await H.changeRole(p, "ed", V.ed2);
+      await H.waitDialog(p, "Not finished");
+      assert.ok((await H.dialogText(p)).includes(partialText([{ key: "voting:ed-3", why: "refused" }])), await H.dialogText(p));
+      assert.equal(sentTo("voting:ed-3"), 0, "a change sent the remembered account the saved password again");
+      await H.dialogClick(p, "Close");
+      assert.equal(await H.rowButton(p, "ed", "cancel").count(), 0, "Cancel offered after accounts changed");
+      for (const k of H.keysOf("ed")) assert.equal(await H.accepts(k, V.ed2), k !== "voting:ed-3", k);
+      // while it is partial, Show and Copy give the new password (break-it v2)
+      await H.rowButton(p, "ed", "show").click();
+      assert.equal(await valueOf(p, "ed"), V.ed2);
+      await H.rowButton(p, "ed", "show").click();
+      await p.evaluate(() => getSelection().removeAllRanges());
+      await H.rowButton(p, "ed", "copy").click();
+      await p.waitForFunction(() => document.querySelector('#row-ed button[data-act="copy"]').textContent === "Copied"
+        || String(getSelection()).length > 0, null, { timeout: 5000 });
+      if ((await H.rowButton(p, "ed", "copy").textContent()) === "Copied") {
+        if (kind === "chromium") assert.equal(await p.evaluate(() => navigator.clipboard.readText()), V.ed2);
+      } else assert.equal(await p.evaluate(() => String(getSelection())), V.ed2, "blocked copy: not the new one");
+      await H.rowButton(p, "ed", "without").click();
+      await H.waitDialog(p, "Finish without it");
+      await H.dialogClick(p, "Finish without it");
+      await H.waitDialog(p, "Done");
+      assert.ok((await H.dialogText(p)).includes(withoutText(["voting:ed-3"], true)));
+      await H.dialogClick(p, "Close");
+      await H.onMain(p);
+      row = await H.rowText(p, "ed");
+      assert.ok(row.includes(leftText(["voting:ed-3"])), row);
+      assert.equal((await H.openRaw(V.lead)).content.roles.ed, V.ed2);
+      // the repair (add-ed-accounts.py --apply --from-file, the new ED password), then
+      // Check it again in this same tab, which saw it refuse the new password: it is
+      // asked once more and the row clears, no reload needed (break-it v2 round 6)
+      const asked = sentTo("voting:ed-3");
+      assert.ok(asked >= 1, "the check after Finish without did not ask it the new password");
+      await H.setPassword("voting:ed-3", V.ed2);
+      await H.rowButton(p, "ed", "recheck").click();
+      await H.onMain(p);
+      assert.equal(sentTo("voting:ed-3"), asked + 1, "Check it again did not ask it");
+      row = await H.rowText(p, "ed");
+      assert.ok(!row.includes(leftText(["voting:ed-3"])), row);
+      assert.equal(await H.rowButton(p, "ed", "recheck").count(), 0);
       await finish(p);
     });
 
@@ -394,13 +516,13 @@ for (const kind of H.browsersToRun()) {
         await waitGate(p, /Incorrect password/);
         await p.waitForFunction(() => !document.querySelector("#gbtn").textContent.includes("Signing in"));
       }
-      assert.equal(await H.gateText(p), gateWrongText(true));
+      assert.equal(await H.gateText(p), gateWrongText(30000));
       assert.match(await p.textContent("#gbtn"), /^Wait \d+ s$/);
       assert.equal(await p.isDisabled("#gbtn"), true);
       await p.clock.fastForward(31000);
       await p.waitForFunction(() => document.querySelector("#gbtn").textContent === "Enter" && !document.querySelector("#gbtn").disabled);
       await H.signIn(p, V.ed);
-      await p.waitForFunction((t) => document.querySelector("#gerr").textContent === t, gateWrongText(false), { timeout: 30000 });
+      await p.waitForFunction((t) => document.querySelector("#gerr").textContent === t, gateWrongText(0), { timeout: 30000 });
       await H.signIn(p, V.lead);
       await H.onMain(p);
       assert.deepEqual(await H.leaks(p), []);
@@ -412,6 +534,30 @@ for (const kind of H.browsersToRun()) {
       await p.evaluate(() => window.__setHidden(true));
       await p.clock.fastForward("05:10");
       await p.waitForFunction((t) => document.querySelector("#gerr") && document.querySelector("#gerr").textContent === t, TEXT.hiddenOut, { timeout: 30000 });
+      await finish(p);
+    });
+
+    it("12c gate: a value refused a moment ago is held back: not sent again, and not counted toward the wait (F253)", T, async () => {
+      await H.reset(); await H.seedVault(CUR);
+      const p = await open();
+      const sent = () => p.__log.auth.filter((x) => x.op === "signInWithPassword" && x.email === ADMIN).length;
+      const ready = () => p.waitForFunction(() => document.querySelector("#gbtn").textContent === "Enter" && !document.querySelector("#gbtn").disabled);
+      await H.signIn(p, V.wrong[0]);
+      await waitGate(p, /Incorrect password/);
+      await ready();
+      const n = sent();
+      assert.ok(n >= 1);
+      // the same value again (a browser filling in a saved wrong password)
+      await H.signIn(p, V.wrong[0]);
+      await p.waitForFunction((t) => document.querySelector("#gerr").textContent === t, TEXT.gateRepeat, { timeout: 30000 });
+      assert.equal(sent(), n, "a held value was sent again");
+      // one more different wrong value: the second counted, so no wait yet
+      await H.signIn(p, V.wrong[1]);
+      await p.waitForFunction((t) => document.querySelector("#gerr").textContent === t, gateWrongText(0), { timeout: 30000 });
+      await ready();
+      assert.equal(await p.isDisabled("#gbtn"), false, "the held value counted toward the wait");
+      await H.signIn(p, V.lead);
+      await H.onMain(p);
       await finish(p);
     });
 
@@ -682,6 +828,24 @@ for (const kind of H.browsersToRun()) {
       await finish(p);
     });
 
+    it("v2 recovery: an extra ED account on a password nobody knows; Save without it; the row names it", T, async () => {
+      await H.reset(); await H.seedVault(CUR, { lockPassword: V.other });
+      await H.setPassword("voting:ed-3", V.console);
+      const p = await open();
+      await H.signIn(p, V.lead);
+      await p.waitForSelector("#fuEd", { timeout: 30000 });
+      await p.fill("#fuEd", V.ed); await p.fill("#fuGuest", V.guest); await p.click("#fuGo");
+      await H.waitDialog(p, "The ED password in use");
+      assert.ok((await H.dialogText(p)).includes(firstUseAskText("voting:ed-3", ["voting:ed-3"])), await H.dialogText(p));
+      await H.dialogClick(p, "Save without it");
+      await H.onMain(p);
+      assert.deepEqual((await H.openRaw(V.lead)).content.roles, CUR);
+      const row = await H.rowText(p, "ed");
+      assert.ok(row.includes(leftText(["voting:ed-3"])), row);
+      assert.equal(await H.accepts("voting:ed-3", V.console), true, "it was changed");
+      await finish(p);
+    });
+
     it("r1 first use: cancelling the follow-up dialog clears Checking", T, async () => {
       await H.reset();
       await H.setPassword("voting:ed", V.console);
@@ -715,6 +879,45 @@ for (const kind of H.browsersToRun()) {
       assert.equal(await p.evaluate(() => String(getSelection())), V.guest);
       await p.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
       await p.waitForFunction(() => window.__edReady === true && !document.querySelector("#gate").hidden && document.querySelector("#app").hidden, null, { timeout: 20000 });
+      await finish(p);
+    });
+
+    it("r6 F252: a change keeps the screen on, asks again when the page comes back to the front, and lets go when done", T, async () => {
+      await H.reset(); await H.seedVault(CUR);
+      const p = await signedIn();
+      // a stand-in for the browser's screen wake lock (each request kept)
+      await p.evaluate(() => {
+        window.__wake = [];
+        Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request: async (type) => {
+          const l = new EventTarget();
+          l.type = type; l.released = false;
+          l.release = async () => { if (!l.released) { l.released = true; l.dispatchEvent(new Event("release")); } };
+          window.__wake.push(l);
+          return l;
+        } } });
+      });
+      const wake = () => p.evaluate(() => window.__wake.map((l) => ({ type: l.type, released: l.released })));
+      // hold the change at its first password update, so it is surely running
+      let held, letGo;
+      const reached = new Promise((r) => { held = r; }), gate = new Promise((r) => { letGo = r; });
+      let hold = true;
+      p.__intercept = async (route, req) => {
+        if (!hold || !req.url().includes("accounts:update")) return false;
+        hold = false; held(); await gate; return false;
+      };
+      await H.changeRole(p, "guest", V.guest2);
+      await reached;
+      assert.deepEqual(await wake(), [{ type: "screen", released: false }]);
+      // the browser lets the lock go when the page is hidden (another app in front)
+      await p.evaluate(() => { window.__wake[0].release(); window.__setHidden(true); });
+      await p.evaluate(() => window.__setHidden(false));
+      await p.waitForFunction(() => window.__wake.length === 2, null, { timeout: 5000 });
+      assert.deepEqual((await wake())[1], { type: "screen", released: false }, "not asked again when back in front");
+      letGo();
+      await H.waitDialog(p, "Done");
+      assert.ok((await wake()).every((l) => l.released), "the screen lock was kept after the change");
+      await H.dialogClick(p, "Close");
+      await accepts("guest", V.guest2);
       await finish(p);
     });
 

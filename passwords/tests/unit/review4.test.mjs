@@ -64,7 +64,7 @@ test("first use after a change that stopped part way: the old value typed, most 
   const ctx = { auth: c.auth, store: fresh(), guard: makeGuard(), mainValue: CUR.leadership };
   const r = await firstUse(ctx, { ed: CUR.ed, guest: CUR.guest });
   assert.equal(r.outcome, "refused");
-  assert.deepEqual(r.keys, ["voting:ed", "voting:ed-1", "hiring:committee"]);
+  assert.deepEqual(r.keys, ["voting:ed", "hiring:committee", "voting:ed-1"]);   // own accounts first (round 7)
   for (let k = 2; k <= 39; k++) assert.equal(r.proven[`voting:ed-${k}`], CUR.ed);
   assert.equal(c.total(), 3);
 });
@@ -101,10 +101,10 @@ test("one paused account: named, skipped for 5 minutes, the rest checked; two in
   await quietCheck({ auth: s.auth, session: s.session, guard });
   const pre = await checkFirst({ auth: s.auth, session: s.session, guard }, "ed");
   assert.ok(!s.auth.log.some((l) => l.includes("voting:ed-7")), s.auth.log.join(" | "));
-  assert.equal(pre.ok, false);
-  const bad = pre.results.find((x) => !x.ok);
-  assert.equal(bad.key, "voting:ed-7");
-  assert.equal(checkFailText(bad.why, bad.key), `Nothing was changed. ${pausedText(["voting:ed-7"])}`);
+  // a paused pool account is left behind, never a stop (rebuilt break-it R3)
+  assert.equal(pre.ok, true);
+  assert.deepEqual(pre.left, [{ key: "voting:ed-7", why: "throttled" }]);
+  assert.equal(checkFailText("throttled", "hiring:committee"), `Nothing was changed. ${pausedText(["hiring:committee"])}`);
   // after 5 minutes it is asked again
   t += 5 * 60000 + 1;
   s.auth.throttleOn = null;
@@ -124,14 +124,19 @@ test("one paused account: named, skipped for 5 minutes, the rest checked; two in
   g1.notePaused("voting:ed-2"); g1.notePaused("voting:ed-2");
   assert.equal(g1.throttled, false);
   // three in a row, or two in a row in two tools: probably this device or network; every check stops
-  pausedNow = ["voting:ed-39", "hiring:committee"];   // the last Motion Voting one, then Physician Hiring's
+  pausedNow = ["voting:ed", "hiring:committee"];   // the role's own accounts are asked first, one after the other
   const g2 = makeGuard({ now: () => t });
   const q3 = await quietCheck({ auth: s.auth, session: s.session, guard: g2 });
   assert.equal(q3.stopped, "throttled");
   assert.ok(g2.throttled);
+  // three pool accounts in a row are not this device (F322): one own account is asked, then the rest
   pausedNow = ["voting:ed-1", "voting:ed-2", "voting:ed-3"];
   const g3 = makeGuard({ now: () => t });
-  assert.equal((await quietCheck({ auth: s.auth, session: s.session, guard: g3 })).stopped, "throttled");
+  s.auth.log.length = 0;
+  const q4 = await quietCheck({ auth: s.auth, session: s.session, guard: g3 });
+  assert.equal(q4.stopped, null);
+  assert.deepEqual(q4.paused, pausedNow);
+  assert.equal(s.auth.log.filter((l) => l === "open hiring:committee").length, 2, "the probe: Physician Hiring's ED account once more");
   assert.equal(checkFailText("throttled", "admin:leadership"), TEXT.throttled);
   t += 15 * 60000 + 1;
   assert.equal(g2.throttled, false, "the stop lifts after 15 minutes");
@@ -192,7 +197,7 @@ test("round 4: Finish while this device looks paused sends nothing and says wait
   const ctx = { auth: s.auth, session: s.session, guard: g, now: () => "2026-12-12T12:00:00.000Z" };
   await startChange(ctx, "ed", "invented-ed-new-77");
   // paused in a row in two tools: the guard's stop
-  g.notePaused("voting:ed-1"); g.notePaused("hiring:committee");
+  g.notePaused("voting:ed"); g.notePaused("hiring:committee");
   assert.ok(g.throttled);
   sent = 0;
   const f = await finishChange(ctx);
@@ -209,12 +214,13 @@ test("round 3: the check after a change stops signing in once this device looks 
   const { verify, makeGuard: mg, guarded: gd } = await import("../../core.js");
   const auth = fakeAuth({ passwords: all() });
   const inner = auth.open;
-  let sent = 0;
-  auth.open = async (a, pw) => { sent++; if (a.key === "voting:ed-1" || a.key === "voting:ed-2" || a.key === "voting:ed-3") throw Object.assign(new Error("t"), { code: "auth/too-many-requests" }); return inner(a, pw); };
+  let sent = 0, device = false;
+  auth.open = async (a, pw) => { sent++; if (device) throw Object.assign(new Error("t"), { code: "auth/too-many-requests" }); device = true; return inner(a, pw); };
   const g = mg();
   const bad = await verify(gd(auth, g), ["ed"], { ed: { value: CUR.ed } }, g);
-  assert.equal(bad.length, 40);   // ed@ took it; three paused, then the other thirty-seven not asked
-  assert.equal(sent, 4);   // ed@ plus the three that answered "paused"
+  assert.equal(bad.length, 40);   // ed@ took it, then everything is paused: three pool accounts, the probe, then nothing
+  assert.equal(sent, 5);   // ed@, the three pool accounts that answered "paused", and the probe of ed@
+  assert.ok(g.throttled);
 });
 
 test("round 5: a new change while this device looks paused sends nothing and starts nothing", async () => {
@@ -224,7 +230,7 @@ test("round 5: a new change while this device looks paused sends nothing and sta
   const inner = s.auth.open;
   let sent = 0;
   s.auth.open = async (a, pw) => { sent++; return inner(a, pw); };
-  g.notePaused("voting:ed-1"); g.notePaused("hiring:committee");
+  g.notePaused("voting:ed"); g.notePaused("hiring:committee");
   const r = await changePassword({ auth: s.auth, session: s.session, guard: g, now: () => "2026-12-12T12:00:00.000Z" }, "guest", "invented-guest-new-88");
   assert.equal(r.ok, false);
   assert.equal(sent, 0);
