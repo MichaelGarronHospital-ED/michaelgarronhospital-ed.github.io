@@ -123,8 +123,10 @@ test("the stale flow: a pool account that takes neither value is left out, never
   const t = await checkTyped(s.ctx(), "ed", "voting:ed", OUTSIDE, { status });
   assert.equal(t.outcome, "save");
   assert.ok(!("voting:ed-4" in t.known));
-  // ed-4 got the typed value once, and never the stale saved one
-  assert.equal(s.sent["voting:ed-4"], 1);
+  // ed-4 got the typed value once, then the saved one once: the other extra
+  // accounts took the typed value, so ed-4 might still be on the old one
+  // (break-it v2 round 9, review13.test.mjs). Two tries, as everywhere.
+  assert.equal(s.sent["voting:ed-4"], 2);
 });
 
 // ---------------------------------------------------------------- R3: the change

@@ -217,10 +217,13 @@ in use:** Motion Voting's `ed@` and Physician Hiring's. The thirty-nine extra ac
 those two took it in the same check. So during the checks a saved ED password that is out
 of date is sent to none of the thirty-nine: if an own account refuses it, the row names that
 account and asks for the password in use, as for any other password; if neither answers,
-nothing more is asked. One exception, in a change: when both own accounts were found on
+nothing more is asked. Two exceptions. In a change: when both own accounts were found on
 other passwords (with **Type the one in use**), each of the thirty-nine is sent the saved ED
 password once, after `ed@`; one that is on yet another password then also gets the new one
-once and is left behind. That is two wrong tries for that account, the most one press sends.
+once and is left behind. In **Type the one in use**: when both own accounts are on the
+password typed and some extra accounts took it too, each extra account that refused it is
+then sent the saved ED password once (it may never have been changed). Either way that is
+two wrong tries for an account on yet another password, the most one press sends.
 
 - **An extra account that refuses the saved ED password, or is switched off, is "left
   behind"**: the ED row names it ("Motion Voting's ED account 3 does not take the saved
@@ -256,6 +259,10 @@ once and is left behind. That is two wrong tries for that account, the most one 
   that reason alone. That holds when both were set to the same password too: **Type the
   one in use** then opens Change ("Not all of Motion Voting's ED accounts have the same
   password") instead of saving it, since the extra accounts may still have the old one.
+  When some extra accounts took the typed password too (an outside reset that stopped
+  part way), the ones that refused it are asked the old one: if any takes it, Change opens
+  the same way and moves them all; the typed password is saved only when none of them
+  does, and those are then named as left behind.
 - **First use, or a new saved copy:** only `ed@` and Physician Hiring's account must take
   the ED password typed. An extra account that is paused or switched off is left behind.
   One that takes none of the passwords is asked about ("Type the one it uses") after

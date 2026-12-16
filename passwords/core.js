@@ -910,7 +910,8 @@ export async function checkTyped({ auth, session, guard }, role, key, typed, { s
     return [...new Set(own.map((x) => k[x]))].filter((v) => v !== c.roles[role]);
   };
   // the own accounts first: a pool account is sent the saved value only once one
-  // of them took it, and one that takes neither is left behind (named by the
+  // of them took it (or, below, once another pool account took a value they were
+  // found on), and one that takes neither is left behind (named by the
   // quiet check the page runs again right after saving), never a dialog of its own
   for (const b of ownFirst(accountsFor([role]))) {
     if (b.key in k) continue;
@@ -949,18 +950,29 @@ export async function checkTyped({ auth, session, guard }, role, key, typed, { s
     unknown.push(b.key);
   }
   if (unknown.length) return { outcome: "need-more", keys: unknown, known: k };
+  // some pool account took a value the own accounts were found on: the outside
+  // reset reached the pool but maybe not all of it, so the rest are asked the
+  // saved value now. One that takes it makes the accounts differ (Change moves
+  // it); one that takes neither is left behind (break-it v2 round 9: one pool
+  // account taking it was enough to save it, stranding the other 38)
+  if (unasked.length && Object.keys(k).some((x) => isPool(x) && k[x] !== c.roles[role])) {
+    for (const key of unasked.splice(0)) {
+      const t2 = await tryOne(byKey(key), c.roles[role]);
+      if (t2 === "ok") k[key] = c.roles[role];
+      if (t2 === "error") return { outcome: t2, known: k, key };
+    }
+  }
   return sortOut(c, role, k, unasked);
 }
 
 // unasked: pool accounts that refused the typed value and were never sent the
-// saved value, because no own account took it. When no pool account took the
-// typed value either, the outside reset did not reach the pool, so it is most
-// likely still on the saved value: the typed one is not saved for the role
-// ("save" would leave all 39 behind on the old password: break-it v2, own
-// accounts both reset to the same value). Change opens instead, and asks them
-// the saved value after voting ed@ (preflight's "unasked"). When some pool
-// accounts took it, the reset reached the pool and the odd ones are left
-// behind as before (named by the quiet check run after the save).
+// saved value, because no own account took it and no pool account took the
+// typed one (checkTyped asks them the saved value when one did: round 9). The
+// outside reset did not reach the pool, so it is most likely still on the
+// saved value: the typed one is not saved for the role ("save" would leave
+// all 39 behind on the old password: break-it v2, own accounts both reset to
+// the same value). Change opens instead, and asks them the saved value after
+// voting ed@ (preflight's "unasked").
 function sortOut(c, role, k, unasked = []) {
   // (pool accounts left behind are not in k)
   const keys = accountsFor([role]).map((b) => b.key).filter((x) => x in k);
@@ -971,7 +983,7 @@ function sortOut(c, role, k, unasked = []) {
   if (v === c.roles[role]) return { outcome: "ok", known: k };
   const otherRole = ROLES.find((o) => o !== role && c.roles[o] === v);
   if (otherRole) return { outcome: "same-as-other", otherRole, known: k, from };
-  if (unasked.length && !Object.keys(k).some((x) => isPool(x) && k[x] === v)) return { outcome: "differ", known: k, from };
+  if (unasked.length) return { outcome: "differ", known: k, from };
   return { outcome: "save", value: v, known: k };
 }
 

@@ -336,9 +336,29 @@ for (const kind of H.browsersToRun()) {
       await finish(p);
     });
 
-    it("8d stale: changed elsewhere but one extra ED account missed; Saved, and the row names it at once (break-it v2)", T, async () => {
+    it("8d stale: changed elsewhere, one extra ED account still on the old one: Change opens, not Saved, and the change moves it too (break-it v2 round 9)", T, async () => {
       await H.reset(); await H.seedVault(CUR);
       for (const k of H.keysOf("ed")) if (k !== "voting:ed-4") await H.setPassword(k, V.same);
+      const p = await signedIn();
+      const gen = (await H.rawVault()).gen;
+      await H.rowButton(p, "ed", "stale").click();
+      await H.waitDialog(p, "The ED password in use");
+      await p.fill("#pwTyped", V.same);
+      await H.dialogClick(p, "Check");
+      await H.waitDialog(p, "New ED password");
+      const from = Object.fromEntries(H.keysOf("ed").filter((k) => k !== "voting:ed-4").map((k) => [k, V.same]));
+      assert.ok((await H.dialogText(p)).includes(differText("ed", from)));
+      assert.equal((await H.rawVault()).gen, gen, "saved before the change");
+      await H.saveNew(p, V.ed2);
+      await H.waitDialog(p, "Done");
+      await accepts("ed", V.ed2);
+      assert.equal((await H.openRaw(V.lead)).content.roles.ed, V.ed2);
+      await finish(p);
+    });
+
+    it("8d stale: changed elsewhere but one extra ED account on yet another value; Saved, and the row names it at once (break-it v2)", T, async () => {
+      await H.reset(); await H.seedVault(CUR);
+      for (const k of H.keysOf("ed")) await H.setPassword(k, k === "voting:ed-4" ? V.console : V.same);
       const p = await signedIn();
       await H.rowButton(p, "ed", "stale").click();
       await H.waitDialog(p, "The ED password in use");

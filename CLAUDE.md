@@ -153,8 +153,11 @@ README "Passwords page" explains it for people. The dashboard gear (`index.html`
   account refused the typed value and was never sent the saved one (no own account took
   it): `sortOut` returns "differ" instead, so the change asks it the saved value (break-it
   v2: both own accounts reset to the SAME value, saving it stranded all 39 on the old
-  one) and no pool account took the typed value; when some did, the reset reached the pool
-  and the odd ones are left behind as before. In `checkTyped` a switched-off pool account
+  one) and no pool account took the typed value. When some did, `checkTyped` sends each
+  pool account that refused it the saved value once (its second try): one that takes it
+  makes the accounts differ, so Change moves it; one that takes neither is left behind as
+  before (break-it v2 round 9: one pool account taking it was enough to save, stranding
+  38; `tests/unit/review13.test.mjs`). In `checkTyped` a switched-off pool account
   (`tryOne` answers "disabled", pool only) is left behind too, never "error" (break-it v2
   round 5: it made "Type the one in use" say "No connection" on every press, so Change
   stayed off; `tests/unit/review9.test.mjs`). `checkTyped` asks no pool account while an
