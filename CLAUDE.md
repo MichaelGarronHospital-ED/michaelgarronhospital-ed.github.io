@@ -167,7 +167,11 @@ README "Passwords page" explains it for people. The dashboard gear (`index.html`
   (`left`); one that refuses is still asked about in the dialog (its answer may cover
   the rest), after every own account (`ownFirst`: the dialog asks about `keys[0]`), and
   then offers "Save without it/them" (`leave`, `firstUseCanLeave`), so one account nobody
-  knows never blocks a new copy (break-it v2 round 7, `tests/unit/review11.test.mjs`). The quiet check then names them. After the stale flow saves (or finds the saved
+  knows never blocks a new copy (break-it v2 round 7, `tests/unit/review11.test.mjs`).
+  `firstUse` also signs in to every own account before any pool account (`ownFirst`), and
+  says a device stop as `TEXT.throttled` (key null), never as one account's pause (break-it
+  v2 round 8: three paused pool accounts asked before committee@ set the 15-minute stop and
+  named ed-4; `tests/unit/review12.test.mjs`). The quiet check then names them. After the stale flow saves (or finds the saved
   value right), app.js runs the quiet check again, as after Finish without, so a pool
   account that refused the typed value is named at once. During a
   change (`applyChange`) a pool account that refuses, is paused or switched off goes to
@@ -179,7 +183,9 @@ README "Passwords page" explains it for people. The dashboard gear (`index.html`
   (`canLeaveBehind`), and `shownValue` gives the new value meanwhile. Paused pool accounts
   never count toward the device stop; three in a row trigger one probe sign-in to an own
   account with the value it took in this tab, never one it refused since (`guarded`,
-  `probe`; if every value known was refused, no probe and no stop). There is no random
+  `probe`; with no value left to send, no probe and no stop when an own account of the role
+  refused a value in this tab, `guard.refusedAny`: an answer, not a pause; it stops only
+  when no own account ever answered). There is no random
   probe and no count: keep it that way (twelve review rounds broke the old one;
   `tests/unit/review5.test.mjs`).
 - Gate: 3 wrong tries wait 30 s, then 2 min, then 10 min (`GATE_WAITS`, reset after an hour);

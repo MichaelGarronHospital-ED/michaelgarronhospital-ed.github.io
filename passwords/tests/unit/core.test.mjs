@@ -554,7 +554,9 @@ test("first use: every account proven, then one lock, gen 1, no value in clear",
   assert.deepEqual(r.differ, {});
   assert.equal(mem.data.gen, 1);
   assert.equal(mem.data.locks.length, 1);
-  assert.deepEqual(auth.log, ACCOUNTS.filter((a) => !a.main).map((a) => `open ${a.key}`));
+  // every own account first, then the extra ED accounts (break-it v2 round 8)
+  const signIns = ACCOUNTS.filter((a) => !a.main);
+  assert.deepEqual(auth.log, [...signIns.filter((a) => !a.n), ...signIns.filter((a) => a.n)].map((a) => `open ${a.key}`));
   for (const v of Object.values(CUR)) assert.ok(!mem.raw.join().includes(v));
   const o = await openSession({ store, password: CUR.leadership });
   assert.deepEqual(o.session.content.roles, CUR);

@@ -262,6 +262,9 @@ once and is left behind. That is two wrong tries for that account, the most one 
   Physician Hiring's account, and the same dialog offers **Save without it** (or
   **without them**) when nobody knows it. Either
   way the copy is saved and the ED row names that account as left behind, with the repair.
+  The page always asks `ed@` and Physician Hiring's account before any extra account, so
+  extra accounts that are paused never stop the check for 15 minutes, even when the ED
+  password typed is wrong.
 - **After "Type the one in use" saves the ED password**, the page checks the ED row again
   at once, so an extra account that does not take the saved password is named right away.
 - **Keep the screen on and the page in front until it says Done** (an ED change takes

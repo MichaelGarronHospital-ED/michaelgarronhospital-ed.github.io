@@ -351,9 +351,11 @@ export function halfDoneText(roles, done) {
 // device is paused and every check stops; if it answers, the pool accounts are
 // only named. A value an own account refused since it took it is never sent
 // (break-it v2 round 4: it went again on every three paused pool accounts, and
-// a check refused it unasked and stopped the device); when every value known
-// was refused like that, there is no probe and the pool accounts are only
-// named. With no value ever known for any own account, it stops as before.
+// a check refused it unasked and stopped the device); when there is no value
+// left to send and an own account of the role refused one in this tab (an
+// answer, not a pause: every value known refused since, or first use's form
+// value, break-it v2 round 8), there is no probe and the pool accounts are only
+// named. With no own account ever answering in this tab, it stops as before.
 export const PAUSE_MS = 5 * 60000, STOP_MS = 15 * 60000;
 export function makeGuard({ now = () => Date.now() } = {}) {
   const refused = new Map();   // account key -> Set of refused values (memory only)
@@ -389,6 +391,7 @@ export function makeGuard({ now = () => Date.now() } = {}) {
     },
     accepted: (key, v) => { if (refused.has(key)) refused.get(key).delete(v); took.set(key, v); outdated.delete(key); },
     tookOutdated: (key) => outdated.has(key),
+    refusedAny: (key) => !!(refused.get(key) && refused.get(key).size),
     forget: (key) => { refused.delete(key); },
     clear() { refused.clear(); took.clear(); outdated.clear(); paused.clear(); row.clear(); poolRow = 0; stopUntil = 0; },
   };
@@ -428,9 +431,10 @@ export function guarded(auth, guard, { skipKnown = false } = {}) {
     const own = accountsFor([role]).filter((x) => !x.n && !x.main && !guard.isPaused(x.key));
     const b = own.filter((x) => guard.lastTook(x.key) !== undefined && !guard.refusedBefore(x.key, guard.lastTook(x.key)))
       .sort((x, y) => (y.project === "hiring") - (x.project === "hiring"))[0];
-    // nothing it may send: every value known was refused since (an answer,
-    // not a pause), so the pool accounts are only named; none ever known: stop
-    if (!b) { if (!own.some((x) => guard.tookOutdated(x.key))) guard.probeFailed(); return; }
+    // nothing it may send: an own account refused a value in this tab (every
+    // value known was refused since, or first use's form value: an answer, not a
+    // pause), so the pool accounts are only named; none ever answered: stop
+    if (!b) { if (!own.some((x) => guard.tookOutdated(x.key) || guard.refusedAny(x.key))) guard.probeFailed(); return; }
     let s = null;
     guard.probing = true;
     try { s = await ad.open(b, guard.lastTook(b.key)); } catch { /* the guard noted the answer */ }
@@ -996,6 +1000,8 @@ export async function saveStale({ session }, role, value) {
 // ---- first use and recovery (B.5.6) ------------------------------------------------
 // No vault (expectGen 0), or no lock opens with the signed-in password
 // (expectGen = the document's gen; the new copy replaces it).
+// The role's own accounts are asked first, then the pool (ownFirst, as the
+// checks); a device stop is "throttled" with no key (TEXT.throttled).
 // typed: { ed, guest } in use now. overrides: { <key>: value } typed for one
 // account in the stale dialog. proven: { <key>: value } accounts already
 // proven (not tried again). leave: save even if pool accounts refuse (they are
@@ -1028,6 +1034,8 @@ export async function firstUse({ auth, store, guard, mainValue, expectGen = 0 },
     let s = null;
     try { s = await ad.open(a, v); pr[a.key] = v; return null; }
     catch (e) {
+      // this device looks paused (the guard's stop): said as such, never as this account's pause
+      if (e && e.device) return { outcome: "throttled", key: null, proven: pr };
       const why = whyOf(e);
       // a pool account paused or switched off is left behind (typing a value can't help)
       if (why !== "refused" && a.n && leaveBehind(e)) { wrongNow.add(a.key); gone.add(a.key); return "refused"; }
@@ -1039,7 +1047,10 @@ export async function firstUse({ auth, store, guard, mainValue, expectGen = 0 },
   };
   const sweep = async () => {
     const refused = []; cut = {};
-    for (const a of ACCOUNTS) {
+    // the role's own accounts first, then the pool (as quietCheck and preflight):
+    // the F322 probe then has an own account's answer (break-it v2 round 8:
+    // three paused pool accounts asked before committee@ stopped this device)
+    for (const a of ownFirst(ACCOUNTS)) {
       if (a.key in pr) continue;
       if (a.main) { pr[a.key] = mainValue; continue; }
       const mine = accountsFor([a.role]), form = current[a.role], typedHere = overrides[a.key], tool = toolOf(a);
